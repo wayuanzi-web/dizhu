@@ -39,8 +39,9 @@ function candMoves(S,me){
   }
   return out;
 }
-function knownOf(S,me,botLeft,hist,lvm){
+function knownOf(S,me,botLeft,hist,lvm,open){
   var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null};
+  if(open&&me!==S.land){ K.open=S.h[S.land].slice(); return K; }     /* 明牌：地主的牌看得到，剩下的就是隊友的 */
   if(hist&&hist.length) K.obs=buildObs(hist,S.land,me);
   return K;
 }
@@ -52,10 +53,10 @@ function pickFromEval(ev,margin){
   if(b!==0&&ev.rate(b)-ev.rate(0)<=margin) b=0;
   return b;
 }
-function mcChoose(S,me,botLeft,nW,seed,hist,lvm){
+function mcChoose(S,me,botLeft,nW,seed,hist,lvm,open){
   var cands=candMoves(S,me);
   if(cands.length===1) return cands[0];
-  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm),baseOf(S),cands,nW,seed);
+  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm,open),baseOf(S),cands,nW,seed);
   ev.step(1e9);
   return cands[pickFromEval(ev,0.02)];
 }

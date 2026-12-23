@@ -2,6 +2,7 @@
 require('./load.js'); require('./net.js');
 const [,,A,B,seed,sec]=process.argv, rng=mulberry(+seed||1), T=(+sec||60)*1000, t0=Date.now(); let n=0,w=0,sw=0;
 function pick(k,S,me,hist,bl,sd){ if(k==='net'){ const o=netPlay(S.land,me,S.h[me],hist,S.last&&S.lw!==me?S.last:null); return o.moves[o.best]; }
+  if(k==='open') return mcChoose(S,me,null,90,sd,null,null,1);      // 農民看得到地主的牌
   if(k==='novice') return policy(S,me,1); if(k==='policy') return policy(S,me,2); return mcChoose(S,me,me===S.land?null:bl,k==='champ'?320:90,sd,hist,[2,2,2]); }
 while(Date.now()-t0<T){ const d=randDeck(rng), hs=[0,17,34].map(o=>cntOf(d.slice(o,o+17))), bot=cntOf(d.slice(51)); let L=0; for(let i=1;i<3;i++) if(bidEst(hs[i])>bidEst(hs[L])) L=i; for(let i=0;i<15;i++) hs[L][i]+=bot[i];
   const S={h:hs,n:[17,17,17],land:L,turn:L,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0]}, hist=[], bl=bot.slice(); S.n[L]=20;

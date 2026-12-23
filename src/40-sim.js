@@ -38,6 +38,18 @@ function rollout(S,lv){
   }
   return S.land;
 }
+/* 明牌時只有一種牌局，照規則打只會得到「必贏」或「必輸」；讓每個人偶爾（10%）換一手，看哪個出法最穩 */
+function rolloutEps(S,rng){
+  var who, mv, g=0, f, c, fr;
+  while(g++<400){
+    who=S.turn; fr=!S.last||S.lw===who; mv=policy(S,who,2);
+    if(rng()<0.1&&mv.c.length!==S.n[who]){ c=fr?split(S.h[who]).combos:genFollow(S.h[who],S.last).concat([PASS]); mv=c[Math.floor(rng()*c.length)]; }
+    if(!mv.t&&fr){ f=lowestRank(S.h[who]); mv=mk(T_S,f,1,[f]); }
+    applyMove(S,who,mv);
+    if(S.n[who]===0) return who;
+  }
+  return S.land;
+}
 function sideWin(S,winner,me){ return (winner===S.land)===(me===S.land); }
 /* 結果倍數：炸彈、春天 */
 function outcomeMult(S,winner){
@@ -54,6 +66,7 @@ function sampleWorld(K,rng){
   var u=zero15();
   for(i=0;i<13;i++) u[i]=4-K.hand[i]-K.pl[i];
   u[13]=1-K.hand[13]-K.pl[13]; u[14]=1-K.hand[14]-K.pl[14];
+  if(K.open){ var mt=3-me-K.land; hs[K.land]=K.open.slice(); for(i=0;i<15;i++) hs[mt][i]=u[i]-K.open[i]; return hs; }
   var na=K.n[a], nb=K.n[b];
   if(K.botLeft&&K.land!==me){
     for(i=0;i<15;i++){
@@ -164,7 +177,7 @@ Evaluator.prototype.step=function(ms){
       S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:K.n.slice(),land:K.land,turn:me,
          last:this.base.last,lw:this.base.lw,pl:K.pl.slice(),bombs:this.base.bombs,np:this.base.np.slice()};
       applyMove(S,me,mv);
-      wnr=S.n[me]===0?me:rollout(S,null);
+      wnr=S.n[me]===0?me:K.open?rolloutEps(S,this.rng):rollout(S,null);
       win=sideWin(S,wnr,me);
       if(win) this.w[i]++;
       this.pt[i]+=(win?1:-1)*outcomeMult(S,wnr);

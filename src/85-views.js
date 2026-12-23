@@ -1,6 +1,6 @@
 'use strict';
 /* ===== 85-views：課程、殘局、統計、設定、啟動 ===== */
-var LP=load('dizhu-learn-1',{done:{},puz:{},wrong:[],ex:null,exHand:null,exam:0});
+var LP=load('dizhu-learn-1',{done:{},puz:{},wrong:[],ex:null,exHand:null,exam:0,day:{},dayHand:null});
 var LV={mode:'list'}, PZ={mode:'list',side:0,ea:zero15(),eb:zero15()};
 function allLessons(){ var o=[]; STAGES.forEach(function(s){ s.ls.forEach(function(l){ o.push(l); }); }); return o; }
 function lessonById(id){ return allLessons().filter(function(l){ return l.id===id; })[0]; }
@@ -115,13 +115,25 @@ function chipsH(c,side){
   var l=listOf(c).sort(function(x,y){ return y-x; });
   return l.length?l.map(function(r){ return '<button class="chip" data-rm="'+side+':'+r+'">'+RN[r]+' ✕</button>'; }).join(' '):'<span class="mute">（還沒放牌）</span>';
 }
+function pzLevel(i){ return +PUZZLES[i].split('|')[2]; }
+function pzTitle(i){ var k=0, j; for(j=0;j<=i;j++) if(pzLevel(j)===pzLevel(i)) k++; return ['初級','中級','高級'][pzLevel(i)]+' 第 '+k+' 關'; }
+function pzNext(i){ var j; for(j=i+1;j<PUZZLES.length;j++) if(pzLevel(j)===pzLevel(i)&&!LP.puz[j]) return j; for(j=0;j<PUZZLES.length;j++) if(!LP.puz[j]) return j; return -1; }
 function renderPuz(){
   var el=$('v-puz'), h='', i;
   if(PZ.mode==='list'){
     var dn=Object.keys(LP.puz).length;
-    h+='<h2>殘局闖關</h2><p class="mute">兩邊的牌都攤開，你先出，對手用求解器的最佳應法防守。每一關都只有一種領出必勝，而且照習慣先出最小的牌會輸。已過 '+dn+'／'+PUZZLES.length+' 關。</p><div class="grid">';
-    for(i=0;i<PUZZLES.length;i++) h+='<button class="lv'+(LP.puz[i]?' done':'')+'" data-pz="'+i+'">'+(i+1)+'</button>';
-    h+='</div><h2>殘局工作室</h2><p class="mute">自己擺兩人殘局（你先出），求解器直接算有沒有必勝走法，也可以打打看。每邊建議 10 張以內。</p>';
+    var tk=dayKey(), td=LP.day[tk], dk=Object.keys(LP.day).sort(), run=0, t=new Date(); t.setHours(12,0,0,0);
+    if(td===undefined) t.setDate(t.getDate()-1);
+    while(LP.day[t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2)]!==undefined){ run++; t.setDate(t.getDate()-1); }
+    h+='<h2>每日一局</h2><div class="box"><p style="margin-top:0">同一天，每個人拿到同一副牌、對手都是高手電腦。一天只記第一次的結果。</p>'+
+       (td===undefined?'<button class="btn pri" id="dayGo" style="width:100%">打今天的牌（'+tk.slice(5).replace('-','/')+'）</button>':'<p>今天（'+tk.slice(5).replace('-','/')+'）：<b class="'+(td>0?'goodc':'badc')+'">'+(td>0?'贏 ':'輸 ')+Math.abs(td)+' 分</b>，明天再來。</p>')+
+       (dk.length?'<p class="mute">連續 '+run+' 天・最近：'+dk.slice(-7).map(function(k){ return k.slice(5).replace('-','/')+' '+(LP.day[k]>0?'+':'')+LP.day[k]; }).join('、')+'</p>':'')+'</div>';
+    h+='<h2>殘局闖關</h2><p class="mute">兩邊的牌都攤開，你先出，對手用求解器的最佳應法防守。每一關都只有一種領出必勝，而且照習慣先出最小的牌會輸。已過 '+dn+'／'+PUZZLES.length+' 關。</p>';
+    ['初級','中級','高級'].forEach(function(nm,l){
+      var ix=[], dl=0; for(i=0;i<PUZZLES.length;i++) if(pzLevel(i)===l){ ix.push(i); if(LP.puz[i]) dl++; }
+      h+=det('pzl'+l,nm+'　'+dl+'／'+ix.length,'<div class="grid">'+ix.map(function(i,k){ return '<button class="lv'+(LP.puz[i]?' done':'')+'" data-pz="'+i+'">'+(k+1)+'</button>'; }).join('')+'</div>',l===0);
+    });
+    h+='<h2>殘局工作室</h2><p class="mute">自己擺兩人殘局（你先出），求解器直接算有沒有必勝走法，也可以打打看。每邊建議 10 張以內。</p>';
     h+='<div class="box"><div class="seg" style="display:inline-flex"><button data-side="0" class="'+(PZ.side===0?'on':'')+'">放到你這邊</button><button data-side="1" class="'+(PZ.side===1?'on':'')+'">放到對手那邊</button></div>'+
        '<div class="pick">'+RN.map(function(n,r){ return '<button data-add="'+r+'">'+(r>=13?n[0]+'王':n)+'</button>'; }).join('')+'</div>'+
        '<div>你：'+chipsH(PZ.ea,0)+'</div><div style="margin-top:6px">對手：'+chipsH(PZ.eb,1)+'</div>'+
@@ -130,7 +142,7 @@ function renderPuz(){
        '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" id="pzCodeLoad">載入代碼</button><button class="btn sm" id="pzCodeCopy">複製代碼</button></div>'+
        '<p class="mute" style="font-size:12px">代碼寫法：p-你的牌-對手的牌；T＝10、X＝小王、D＝大王。</p></div>';
   } else {
-    var mine=pzMine(), title=PZ.idx>=0?'第 '+(PZ.idx+1)+' 關':'自訂殘局';
+    var mine=pzMine(), title=PZ.idx>=0?pzTitle(PZ.idx):'自訂殘局';
     h+='<button class="btn sm" id="pzBack">← 殘局列表</button><h2>'+title+'</h2>';
     h+='<div class="box"><div class="mute">對手（'+cntN(PZ.b)+' 張）</div><div class="qcards">'+(cntN(PZ.b)?rowH(listOf(PZ.b),true):'出完了')+'</div>'+
        '<div class="mute">'+(PZ.last?'對手出了 <b style="color:var(--ink)">'+mvName(PZ.last)+'</b>，你要壓過或不出':'輪到你領出')+'</div></div>';
@@ -141,7 +153,7 @@ function renderPuz(){
     else h+='<p class="mute">'+(PZ.undo.length?'目前你有必勝走法。':(PZ.verdict?'求解結果：你有必勝走法。':'求解結果：對手防守正確的話你沒有必勝走法。'))+'</p>';
     h+='<div style="display:flex;gap:8px;flex-wrap:wrap">';
     if(!PZ.over) h+='<button class="btn" id="pzPass"'+(PZ.last?'':' disabled')+'>不出</button><button class="btn pri" id="pzGo">出牌</button>';
-    if(PZ.over==='win'&&PZ.idx>=0&&PZ.idx<PUZZLES.length-1) h+='<button class="btn pri" data-pz="'+(PZ.idx+1)+'">下一關</button>';
+    if(PZ.over==='win'&&PZ.idx>=0&&pzNext(PZ.idx)>=0) h+='<button class="btn pri" data-pz="'+pzNext(PZ.idx)+'">下一關</button>';
     h+='</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sm" id="pzUndo"'+(PZ.undo.length?'':' disabled')+'>悔一步</button><button class="btn sm" id="pzRe">重來</button>'+
        (PZ.over?'':'<button class="btn sm" id="pzAns">看正解</button>')+'<button class="btn sm" id="pzShare">複製這一關的代碼</button></div>';
     if(PZ.log.length) h+='<div class="box" id="log">'+PZ.log.map(esc).join('　→　')+'</div>';
@@ -159,6 +171,7 @@ function parsePz(s){
 function puzClick(e){
   var b=e.target.closest('button'); if(!b) return;
   var d=b.dataset, i;
+  if(b.id==='dayGo'){ if(startDaily()) showView('game'); return; }
   if(d.pz!==undefined){ i=+d.pz; var p=PUZZLES[i].split('|'); pzLoad(parseCode(p[0]),parseCode(p[1]),i); }
   else if(d.side!==undefined) PZ.side=+d.side;
   else if(d.add!==undefined){
@@ -227,6 +240,7 @@ function renderSet(){
   $('v-set').innerHTML='<h2>設定</h2>'+
     row('玩法','下一局生效。叫分制：1–3 分；搶地主制：每搶一次 ×2，另可加倍。',segH('mode',[['score','叫分制'],['rob','搶地主制']]))+
     row('不洗牌','牌只切不洗、一疊一疊發，炸彈和長順變多。下一局生效。',segH('ns',oo))+
+    row('明牌','地主出第一張牌前可以攤牌：這一局 ×2，但農民看得到牌。普通以上的電腦農民會利用這個資訊。下一局生效。',segH('open',oo))+
     row('對手等級','新手不拆牌不配合；普通照規則式打法；高手每一步用模擬選牌；大師是公開的強 AI（DouZero）。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手'],[4,'大師']]))+
     '<p class="mute netp" style="font-size:12px">'+netText()+'</p>'+
     row('聲音','報牌用手機內建的語音念出牌型。',segH('snd',[[0,'靜音'],[1,'音效'],[2,'音效＋報牌']]))+
@@ -237,7 +251,7 @@ function renderSet(){
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 0.7。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 0.8。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;

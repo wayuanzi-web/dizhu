@@ -15,4 +15,5 @@ node test/ui3.js
 node test/ui4.js coach
 node test/ui5.js
 node test/ui6.js
+node test/ui7.js
 node test/web.js

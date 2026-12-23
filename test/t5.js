@@ -23,7 +23,7 @@ for(const k of Object.keys(QGEN)) for(let s=1;s<=150;s++){ const q=makeQuiz([k],
   if(!(q.ans>=0&&q.ans<q.opts.length)||new Set(q.opts).size!==q.opts.length||!q.exp){ qbad++; if(qbad<8) console.log('quiz bad',k,s,q.opts,q.ans); } }
 console.log('quizzes',cnt,'bad',qbad,(Date.now()-t0)+'ms');
 // puzzles verify
-let pbad=0; for(const p of PUZZLES){ const [a,b]=p.split('|').map(parseCode); const sv=new Solver(900000); if(!sv.win(a,b,null)||sv.winning(a,b,null).length!==1) pbad++; }
+let pbad=0; for(const p of PUZZLES){ const [a,b]=p.split('|').slice(0,2).map(parseCode); const sv=new Solver(900000); if(!sv.win(a,b,null)||sv.winning(a,b,null).length!==1) pbad++; }
 console.log('puzzles',PUZZLES.length,'bad',pbad);
 
 process.exit(bad||qbad||pbad?1:0);

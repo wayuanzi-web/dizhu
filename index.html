@@ -193,7 +193,7 @@ input[type=text]{width:100%;background:rgba(0,0,0,.3);border:1px solid var(--lin
   <nav id="nav">
     <button data-v="game" class="on">牌局</button>
     <button data-v="learn">課程</button>
-    <button data-v="puz">殘局</button>
+    <button data-v="puz">挑戰</button>
     <button data-v="stats">統計</button>
     <button data-v="set">設定</button>
   </nav>
@@ -844,6 +844,18 @@ function rollout(S,lv){
   }
   return S.land;
 }
+/* 明牌時只有一種牌局，照規則打只會得到「必贏」或「必輸」；讓每個人偶爾（10%）換一手，看哪個出法最穩 */
+function rolloutEps(S,rng){
+  var who, mv, g=0, f, c, fr;
+  while(g++<400){
+    who=S.turn; fr=!S.last||S.lw===who; mv=policy(S,who,2);
+    if(rng()<0.1&&mv.c.length!==S.n[who]){ c=fr?split(S.h[who]).combos:genFollow(S.h[who],S.last).concat([PASS]); mv=c[Math.floor(rng()*c.length)]; }
+    if(!mv.t&&fr){ f=lowestRank(S.h[who]); mv=mk(T_S,f,1,[f]); }
+    applyMove(S,who,mv);
+    if(S.n[who]===0) return who;
+  }
+  return S.land;
+}
 function sideWin(S,winner,me){ return (winner===S.land)===(me===S.land); }
 /* 結果倍數：炸彈、春天 */
 function outcomeMult(S,winner){
@@ -860,6 +872,7 @@ function sampleWorld(K,rng){
   var u=zero15();
   for(i=0;i<13;i++) u[i]=4-K.hand[i]-K.pl[i];
   u[13]=1-K.hand[13]-K.pl[13]; u[14]=1-K.hand[14]-K.pl[14];
+  if(K.open){ var mt=3-me-K.land; hs[K.land]=K.open.slice(); for(i=0;i<15;i++) hs[mt][i]=u[i]-K.open[i]; return hs; }
   var na=K.n[a], nb=K.n[b];
   if(K.botLeft&&K.land!==me){
     for(i=0;i<15;i++){
@@ -970,7 +983,7 @@ Evaluator.prototype.step=function(ms){
       S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:K.n.slice(),land:K.land,turn:me,
          last:this.base.last,lw:this.base.lw,pl:K.pl.slice(),bombs:this.base.bombs,np:this.base.np.slice()};
       applyMove(S,me,mv);
-      wnr=S.n[me]===0?me:rollout(S,null);
+      wnr=S.n[me]===0?me:K.open?rolloutEps(S,this.rng):rollout(S,null);
       win=sideWin(S,wnr,me);
       if(win) this.w[i]++;
       this.pt[i]+=(win?1:-1)*outcomeMult(S,wnr);
@@ -1093,7 +1106,7 @@ function sortIds(ids){ return ids.sort(function(a,b){ return cardRank(b)-cardRan
 function ranksOf(ids){ return ids.map(cardRank); }
 
 function newGame(o){
-  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first};
+  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first,ask:!!o.ask,open:0};
   dealGame(G);
   return G;
 }
@@ -1138,8 +1151,10 @@ function setLandlord(G,who){
   G.cards[who]=sortIds(G.cards[who].concat(G.bottom));
   G.botLeft=cntOf(ranksOf(G.bottom));
   G.turn=who;
-  G.phase=G.mode==='rob'?'double':'play';
+  G.phase=G.ask?'open':G.mode==='rob'?'double':'play';
 }
+/* 明牌：地主拿完底牌、出第一張牌之前決定要不要攤牌。攤了，三家都看得到地主的牌，這一局倍數 ×2 */
+function gOpen(G,v){ G.open=v?1:0; G.phase=G.mode==='rob'?'double':'play'; G.turn=G.land; }
 /* 叫分制：v=0 不叫、1–3 分。搶地主制：v=0 不叫／不搶、1 叫／搶。回傳 'redeal'｜'land'｜'' */
 function gBid(G,v){
   var who=G.turn, B=G.bid, i;
@@ -1217,7 +1232,7 @@ function idsForMove(G,who,mv){
   }
   return out;
 }
-function stakeBase(G){ return G.mode==='score'?G.bid.hi:Math.pow(2,G.bid.robs); }
+function stakeBase(G){ return (G.mode==='score'?G.bid.hi:Math.pow(2,G.bid.robs))*(G.open?2:1); }
 function curMult(G){ return stakeBase(G)*Math.pow(2,G.bombs); }
 function finishGame(G,winner){
   var L=G.land, a=nextP(L), b=nextP(a), landWin=winner===L, spring=null;
@@ -1401,8 +1416,9 @@ function candMoves(S,me){
   }
   return out;
 }
-function knownOf(S,me,botLeft,hist,lvm){
+function knownOf(S,me,botLeft,hist,lvm,open){
   var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null};
+  if(open&&me!==S.land){ K.open=S.h[S.land].slice(); return K; }     /* 明牌：地主的牌看得到，剩下的就是隊友的 */
   if(hist&&hist.length) K.obs=buildObs(hist,S.land,me);
   return K;
 }
@@ -1414,10 +1430,10 @@ function pickFromEval(ev,margin){
   if(b!==0&&ev.rate(b)-ev.rate(0)<=margin) b=0;
   return b;
 }
-function mcChoose(S,me,botLeft,nW,seed,hist,lvm){
+function mcChoose(S,me,botLeft,nW,seed,hist,lvm,open){
   var cands=candMoves(S,me);
   if(cands.length===1) return cands[0];
-  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm),baseOf(S),cands,nW,seed);
+  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm,open),baseOf(S),cands,nW,seed);
   ev.step(1e9);
   return cands[pickFromEval(ev,0.02)];
 }
@@ -1790,12 +1806,12 @@ var STAGES=[
   {id:'6-1',t:'殘局：先算對手',q:['end'],html:
    '<p>牌剩不多時，靠感覺不如靠算。順序：</p><ul class="why"><li>對手剩什麼牌型？哪一手他<b>接不了</b>？</li><li>我哪一手出去<b>沒人壓得住</b>？那一手可以把出牌權留在手上。</li>'+
    '<li>最後一手之前的每一手，都要嘛沒人壓得住，要嘛對手壓了之後我能搶回來。</li></ul>'+
-   '<p>常見的陷阱是習慣先出最小的牌。「殘局」分頁有 60 關練習，還有求解器可以擺任何兩人殘局，直接算出有沒有必勝走法。</p>'}]}
+   '<p>常見的陷阱是習慣先出最小的牌。「挑戰」分頁有 300 關殘局，還有求解器可以擺任何兩人殘局，直接算出有沒有必勝走法。</p>'}]}
 ];
 
 'use strict';
-/* ===== 72-puzzles：60 關殘局（test/puz.js 產生：你先出、只有一種領出必勝、照習慣出最小的會輸；依求解難度排序） ===== */
-var PUZZLES=["499TQQ|8TTX", "669JJA|77TX", "5569QX|799JA", "88999TJ|337QQ", "355992|477TQKX", "5789TJK|344478TA", "333788K|5666789J2", "4458JJ|3778Q", "46789TQ|36JQA2", "6689TJQ2|779TX", "69QQK2|37TKAX", "344567K|45788QAD", "567789TTJ|37KKA", "3345667|3479JJQQX", "4456788|3699TQKK2", "448TQ2|37TTAX", "3559QA|4689J2D", "558JQ2|5568JJA2", "37TJQKA|56TJA2", "3556677J2|479JQKKKX", "669TJQKX|35QAA2D", "57JQQKX|3JQK2", "7889QK|458T22D", "4468QA|5677JJX", "489TJQA2|3345JQ2D", "3349TJ2|6899TJK", "445678JQK|3TJQAD", "34489J|3455667TA", "369TTA|344677Q22", "33556889T2|899A", "445678TJ2|35TJAX", "3779TK|34669JQKA", "3778QK|35789QA2X", "5669QQ|344589QKK", "56889QA|3346TJK2", "6788TQ|4589TJK2D", "89TQKK|56689JKAA", "346JKA|3477TQQX", "478JJQK|44579JA2", "449QQK2|66TTJJKD", "7789TJKA|468QA22", "3356789JJK|48TJKAAA2", "3447TJA|34579Q22", "3358TTQAD|7889AA", "6899TJA|357TJQK2X", "3447JKA|4689JQK22", "3445678TJA|389TK22", "36TTJKA|34458JK2D", "6899Q2|3457QKAXD", "4557QA2|34566K2X", "358TQX|3589TJQA2", "3566789TTK|345TJJQA", "4679TJJ2|335688KAX", "56689KAA|346TJQQ2X", "3446TJQ|3467TQAAX", "689TTJJQ2|44689QQAD", "57TJQKA2|5689KAA2D", "357JJJQK|469TJQK2", "4568TJAD|357799QK2", "3669TJQ2|3479TQ2XD"];
+/* ===== 72-puzzles：殘局「你|對手|難度」（tools/make_puzzles.js 產生：只有一種領出必勝、照習慣出最小的會輸）。順序不能動 ===== */
+var PUZZLES=["499TQQ|8TTX|0","669JJA|77TX|0","5569QX|799JA|0","88999TJ|337QQ|0","355992|477TQKX|0","5789TJK|344478TA|0","333788K|5666789J2|0","4458JJ|3778Q|0","46789TQ|36JQA2|0","6689TJQ2|779TX|0","69QQK2|37TKAX|0","344567K|45788QAD|0","567789TTJ|37KKA|0","3345667|3479JJQQX|0","4456788|3699TQKK2|0","448TQ2|37TTAX|0","3559QA|4689J2D|0","558JQ2|5568JJA2|0","37TJQKA|56TJA2|0","3556677J2|479JQKKKX|0","669TJQKX|35QAA2D|0","57JQQKX|3JQK2|0","7889QK|458T22D|0","4468QA|5677JJX|0","489TJQA2|3345JQ2D|1","3349TJ2|6899TJK|1","445678JQK|3TJQAD|1","34489J|3455667TA|1","369TTA|344677Q22|1","33556889T2|899A|1","445678TJ2|35TJAX|1","3779TK|34669JQKA|1","3778QK|35789QA2X|1","5669QQ|344589QKK|1","56889QA|3346TJK2|1","6788TQ|4589TJK2D|1","89TQKK|56689JKAA|1","346JKA|3477TQQX|1","478JJQK|44579JA2|1","449QQK2|66TTJJKD|1","7789TJKA|468QA22|1","3356789JJK|48TJKAAA2|1","3447TJA|34579Q22|1","3358TTQAD|7889AA|1","6899TJA|357TJQK2X|1","3447JKA|4689JQK22|1","3445678TJA|389TK22|2","36TTJKA|34458JK2D|2","6899Q2|3457QKAXD|2","4557QA2|34566K2X|2","358TQX|3589TJQA2|2","3566789TTK|345TJJQA|2","4679TJJ2|335688KAX|2","56689KAA|346TJQQ2X|2","3446TJQ|3467TQAAX|2","689TTJJQ2|44689QQAD|2","57TJQKA2|5689KAA2D|2","357JJJQK|469TJQK2|2","4568TJAD|357799QK2|2","3669TJQ2|3479TQ2XD|2","336789T2|TJJA2D|0","66699J|333368JK|0","689TJQA|TQA2X|0","377JJK|6TTQ2|0","344567J|89QKAX|0","445678K|338TKA|0","3567892|3JA2X|0","455678Q|3JQAD|0","79TJQK2|79KAX|0","899TJQQ|67JQKKK|0","366QKK|67JJQKA2|0","36789TJA|3QKXD|0","344KK2|9TTKAA2|0","3899TJQ|35TK22D|0","589TJJQ|569K2|0","4668JK|348TA2|0","3445678KA|9QK22|0","3448KA|379JA2|0","388QA2|59KA2X|0","46679Q|568TQ2|0","5789TJKA|39T2D|0","344567J|33567QA2|0","4556678|3478JQ22|0","3668JQ|457TQA|0","339JJQK|69QQA|0","35599Q|446788TJD|0","567789TJK|9JQK2|0","46789TT|3448TK2D|0","36789TJQA|8TKAAA2D|0","3789TJA|33446TJD|0","45578J|34678T2|0","5667789|36TKA2X|0","4789TTJ2|38JJQD|0","477TQX|58TQK2D|0","477JJQ|67889KA|0","677JA2|36JQA2D|0","4888TTK|356JJJKA2|0","336888A|345TQKK2XD|0","4458JK|388TJQ|0","477QAA|36889K2D|0","3557KKA|369JJ2X|0","4789TJA|699TQKKA2|0","556TTTK|479QKAAA2D|0","39TTJA|789QKAX|0","3789TJK|344489Q2D|0","37889TJ|4799TTQA|0","4669JK|3578JK2|0","477TQ2|359QK2D|0","5899TQ|3378TQK|0","447JQQ2|399J2X|0","33789TJQ2|57AA2D|0","79TQQK|347JKAX|0","55789TJKA|7TJJQ2X|0","5677TQ|459JQA2|0","599QKA|68JJK2|0","69TTQK|489QA2X|0","66899QAX|33TTK2|0","489JJQ|346TQAD|0","3669QK|459JA2X|0","55TJQ2|33JKA2|0","3567789KK|35822|0","4445589J|4577789JQ|0","788TQ2|479JKKD|0","589TTJQQ|36JA2D|0","679TTK|467QAAX|0","599JQK|469TJQA2|0","7799TJQQK|45TKKAD|0","34478JA|467TJKD|0","3447TTJ|36778QAD|0","9TQKKA|47TQA22|0","455678QA|369QKAAD|0","4559TKD|79TT22|0","4559AA|368TTJQK2X|0","78TJJQKA|35TKK2|0","5889TJQ|357TQKA2|0","455TQQKAX|TQKK2|0","599TJK|6778TJQA|1","4789TJKA|9TQKAA22D|1","3789TJAA|47QQK22D|1","7789TJJX|3368JQK22D|1","TJJQAA|799JQQKAD|1","36TQ22|4588QAX|1","3789TJJK|3349TKA2|1","556TJKD|5688JA2|1","455TJJA|689TQQKX|1","38TKKA|359JQA2X|1","479KKA|568JKA2X|1","3778KKA|37TTXD|1","477TJJQ|4799TJQA2|1","3559QK|34479T2D|1","556TJKK|488TQA|1","5668TJ|3489JQA2|1","56899T|3468JQKA|1","3348TJ2|3668TJA|1","34556789Q|3669JJK|1","4467KX|3688KA2|1","57899TJKX|38JKA22D|1","446789TTK|789KKAA22D|1","46789TQK|459TJK2|1","46JJKA|349QKA22|1","56799K|3456TJKA2|1","45677KK|344589A2|1","3688TK|3479TKK2|1","334567Q2|5789JQAAAX|1","356789QX|67889JKA2D|1","367789A|4568TJQD|1","46678QA|3459JKA2|1","6779TAA|67889QAD|1","56788J22|3447TKAA|1","6689TJQQQ|45577TTT22|1","68TJJQA|5789QKA2|1","788QKA|47789JQKAX|1","56JJQA|3457KA22X|1","379QAD|4457TTQK2|1","6778TQ|33569JKAX|1","5569TTTK|3345667JJD|1","477TAA|568TJQ22D|1","3447JA|4689TKA22|1","46789TTJK|3669QKA|1","4559K2|4789JKAAD|1","566JKA|4458TQK2X|1","59TJQKK|56689QK22|1","334567QA|3467JQA2D|1","56679KA|4579TJQA2|1","455TQX|334689JQKD|1","3799JK|45688TJAA|1","379TTQK|5689TKA2|1","69TTJQK|335779K22X|1","446789TQKK|37JJK22|1","46789TA|345599JJKX|1","445678JQ|3346689TQA|1","59JJQK|5668TQKKX|1","46679QA|46789QK2D|1","35789TJK|348TTQA2D|1","356789JA|48TTJKKA22|1","789JQQK|456TQA22|1","44699J2|578TTJJK|1","334467889J|56678KD|1","34456778A|3699TQQK22|1","388TQK|35579JKA2|1","344567KA|4589TJA22|1","4778Q2|3455TJQKAX|1","46778JK|35789A22|1","366TQK|4459TJK2D|1","489TTQA|5679TQKAX|1","36679T2|3459JKA2D|1","4557TKAA|568JJQA2|1","3699TJQK|357JJQA|1","445TKD|46TTJJK2X|1","67TTJJQQA|3579KKA22D|1","4TJJAX|556799QK2D|1","677TTJQKA|348QQAA2|1","689TJQ|4567Q2XD|1","344JKA|4458TJQ2XD|1","78JJKA|35569QK22X|2","33567799T|33668QA|2","34499JK|5679QAXD|2","4559TT2|46779TQAA|2","36899TAA|3479JKK2|2","4899TA2|3778QKXD|2","36889TJ|34579TQKA|2","38899TTJJQ|3466JK22D|2","45599TQA|5788TJAA2|2","567889TJQQ2|3349K22D|2","46678Q|34589TQKA2|2","388JKA2|3899TTTTJQ|2","3368J2D|445699Q2X|2","389TJKK|34569KA2D|2","37789J|335689JQKX|2","6TJQKKA|44778JJQKA|2","3778QQA|4457TJJK2X|2","499TTJ|36678TJAA2|2","3345567JQ|34688TQKKA|2","444457788T|5699TTK22D|2","4789TTJJQ2|369QKAX|2","3448QKA|3458JQKA2X|2","566789TQA|4588TTQKAD|2","45789TJJQQD|3346KAA|2","4788T22|34469TJXD|2","3TJQQA|569JJQQK2D|2","3447TQA|3467JKAAX|2","5779T2|3589TQKAXD|2","3557JQ2|33569JKA2X|2","3789TJJK2|4689QQ2X|2","5779TQK|4568JQAA2|2","34567TTAA|56789TQK22|2","4456788AA|4578JKKA22|2","889JKK22|4455JAXD|2","37QQKA|334688JKAX|2","577TJQ|334568TQK2|2","5669QKKD|47TTJA22X|2","346TTQD|345599QKK|2","566TJQ|334579QQQ2|2","334788TAXD|79QQA2|2","5667TTKA|45778QAA2|2","5677TTK2|4556TJJ2|2","477TJKA|5679JKA22|2","366JA2|34577992X|2","3368KAD|47789QA22|2","3789TJJKA|45568JQ22X|2","556TJD|344799JQA2|2","48JJA2D|58TJQQKA2X|2","6799TJQ|4568TJ222D|2","3459J2D|34667TTKAX|2","369JJQA|45899TJA2D|2","4889KAA|378TJQAXD|2","3445679TJKX|789TQA22D|2","33567899JA|578TJJKA22|2","7TTJQA|55689JKAA2|2","577TQQ2X|4889JA22D|2","3667JJQ|45689JQAA2|2","4677TJQKKAD|39JK222|2","3699TTD|45579JQKKX|2","4556788JQA|34467JQQAD|2","46889JQQK|35799TQKA2|2","334567JK2|3689TJKAXD|2","455789TQA|45679TQKA2|2","6778TKA2|3468JJQA2D|2","4788TJQK|3469JQ2XD|2","4669JJKA|4589JQAA2X|2","344567QQA2|3667TJKK2X|2","5799KAA2|46JQKA222X|2","5778899TQ2|33469TTJ2X|2","4459JJQ22|4566TTKKAX|2","33578TKK2|456689TKAA|2","566789JKA|3489JQAXD|2","44678TTK22|5788JJQA2|2","477TJQQKA|456TQQKK2D|2","456689TKA|34689JKXD|2","45778JKA|34568KAA22|2","4679JJQQA|45689JQKK2|2","3567789JQA2|45789JQA2D|2","35569TJQA|34678JQQA2|2","4578TTJQK|34569JQA22|2","345599TTKK|346688JQAA|2","35668TQQKA2|56889QAA|2","4457778JQQK|46679JKAAA|2","457TJQKA|345668QKXD|2","3344778QA2D|46789TQQKX|2","55789JJQAA2|58TTKAXD|2"];
 
 'use strict';
 /* ===== 80-ui：牌局畫面、流程、教練、檢討 ===== */
@@ -1807,7 +1823,7 @@ function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} 
 function pct(x){ return Math.round(x*100)+'%'; }
 function esc(s){ return String(s).replace(/[&<>]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); }
 
-var SET=load('dizhu-set-1',{mode:'score',ns:false,lv:2,speed:2,coach:'champ',peek:false,counter:true,autopass:true,auto:false,snd:2});
+var SET=load('dizhu-set-1',{mode:'score',ns:false,lv:2,speed:2,coach:'champ',peek:false,counter:true,autopass:true,auto:false,snd:2,open:false});
 if([1,2,3,4].indexOf(SET.lv)<0) SET.lv=2; if([1,2,3,4].indexOf(SET.speed)<0) SET.speed=2; if([0,1,2].indexOf(SET.snd)<0) SET.snd=2; if(['master','champ','solid','off'].indexOf(SET.coach)<0) SET.coach='champ'; if(SET.mode!=='rob') SET.mode='score';
 var ST=load('dizhu-stats-1',{hands:0,win:0,landN:0,landW:0,farmN:0,farmW:0,score:0,bombs:0,spring:0,streak:0,best:0,ok:0,warn:0,bad:0,bidOk:0,bidN:0});
 var G=null, UI={sel:{},hints:null,hintI:-1,timer:0,ctimer:0,coach:null,dec:[],open:{},cant:false,view:'game'};
@@ -1934,10 +1950,21 @@ function resumeHand(H){
   try{ clearTimeout(UI.timer); stopCoach(); G=H.G; UI.dec=H.dec||[]; UI.sel={}; UI.coach=null; UI.anim=-1; advance(); return true; }
   catch(e){ try{ localStorage.removeItem('dizhu-hand-1'); }catch(e2){} return false; }
 }
-function startHand(seed,exam){
+/* 每日一局：同一天大家拿到同一副牌，對手固定高手、叫分制；一天只記第一次的結果 */
+function dayKey(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function startDaily(){
+  var k=dayKey(), H=LP.dayHand;
+  if(LP.day[k]!==undefined) return false;
+  if(G&&G.daily===k&&!G.replay&&G.phase!=='over'){ render(); scheduleAuto(); return true; }
+  if(H&&H.G&&H.G.daily===k){ LP.dayHand=null; save('dizhu-learn-1',LP); if(resumeHand(H)) return true; }
+  startHand(+k.replace(/-/g,'')*7+11,false,k); return true;
+}
+function startHand(seed,exam,daily){
   clearTimeout(UI.timer); stopCoach();
   if(!exam&&G&&G.exam&&G.phase!=='over'){ LP.exHand={G:G,dec:UI.dec}; save('dizhu-learn-1',LP); }
-  G=newGame({seed:seed||((Date.now()^(Math.random()*1e9))>>>0),mode:exam?'score':SET.mode,ns:!exam&&SET.ns,lv:exam?[0,3,3]:[0,SET.lv,SET.lv],first:exam?null:ST.hands%3});
+  if(!daily&&G&&G.daily&&!G.replay&&G.phase!=='over'){ LP.dayHand={G:G,dec:UI.dec}; save('dizhu-learn-1',LP); }
+  G=newGame({seed:seed||((Date.now()^(Math.random()*1e9))>>>0),mode:exam||daily?'score':SET.mode,ns:!exam&&!daily&&SET.ns,lv:exam||daily?[0,3,3]:[0,SET.lv,SET.lv],first:exam?null:daily?seed%3:ST.hands%3,ask:!exam&&!daily&&SET.open});
+  if(daily) G.daily=daily;
   if(NETL.state!=='err') needNet();
   if(exam){ G.exam=1; G.exn0=LP.ex.n; }
   UI.dec=[]; UI.sel={}; UI.coach=null; UI.anim=-1;
@@ -1978,6 +2005,11 @@ function advance(){
   }
   if(G.phase==='over'){ onOver(); render(); armCtrl(); persist(); return; }
   persist();                            /* 每一步都存：重新整理不能悔棋，也不會掉進度 */
+  if(G.phase==='open'){
+    if(G.land===0){ startOpenCoach(); render(); armCtrl(); scheduleAuto(); }
+    else { render(); UI.timer=setTimeout(function(){ var v=landChance(G.land,160)>=0.9; gOpen(G,v); if(v){ say('明牌'); banner('明牌'); } advance(); },delay()); }
+    return;
+  }
   if(G.phase==='double'){ startDblCoach(); render(); armCtrl(); scheduleAuto(); return; }
   if(G.turn===0){
     if(G.phase==='bid') startBidCoach(); else humanTurn();
@@ -1997,15 +2029,27 @@ function scheduleAuto(){
   UI.timer=setTimeout(function(){ if(autoOn()) coachDo(); },Math.max(350,delay()));
 }
 /* 加倍：看得到自己的牌和底牌，模擬 240 局；別人已經決定，贏面過半就值得加 */
+function landChance(me,N){                     /* 從 me 看得到的資訊，模擬 me 這一邊的勝率 */
+  var S=simS(G), K=knownOf(S,me,G.land===me?null:G.botLeft,null,null,G.open), rng=mulberry(G.seed+77), w=0, i, S2;
+  for(i=0;i<N;i++){ S2=cloneS(S); S2.h=sampleWorld(K,rng); S2.turn=S2.land; if(sideWin(S2,K.open?rolloutEps(S2,rng):rollout(S2,null),me)) w++; }
+  return w/N;
+}
 function startDblCoach(){
-  var S=simS(G), K=knownOf(S,0,G.land===0?null:G.botLeft), rng=mulberry(G.seed+77), w=0, N=240, i, hs, S2;
-  for(i=0;i<N;i++){ hs=sampleWorld(K,rng); S2=cloneS(S); S2.h=hs; S2.turn=S2.land; if(sideWin(S2,rollout(S2,null),0)) w++; }
-  UI.coach={kind:'dbl',done:true,p:w/N,k:N,v:w/N>=0.53?1:0};
+  var p=landChance(0,240), th=G.open&&G.land===0?0.62:0.53;      /* 自己攤了牌，農民會打得更準，門檻高一點 */
+  UI.coach={kind:'dbl',done:true,p:p,k:240,th:th,v:p>=th?1:0};
+}
+/* 明牌的門檻由 test/openev.js 量出來：模擬勝率 80% 以上，攤牌後仍有九成左右，倍數 ×2 划算；留一點餘地用 85% */
+function startOpenCoach(){ var p=landChance(0,240); UI.coach={kind:'open',done:true,p:p,k:240,v:p>=0.85?1:0}; }
+function humanOpen(v){
+  if(G.phase!=='open'||G.land!==0) return;
+  var C=UI.coach;
+  if(C&&C.kind==='open') UI.dec.push({kind:'open',ids:G.cards[0].slice(),p:C.p,k:C.k,mine:v?'明牌':'不明牌',pick:C.v?'明牌':'不明牌',grade:v===C.v||Math.abs(C.p-0.85)<0.08?'ok':v?(C.p<0.65?'bad':'warn'):'warn'});
+  gOpen(G,v); if(v){ say('明牌'); banner('明牌'); } advance();
 }
 function humanDouble(v){
   if(G.phase!=='double') return;
   var C=UI.coach;
-  if(C&&C.kind==='dbl') UI.dec.push({kind:'dbl',ids:G.cards[0].slice(),p:C.p,k:C.k,mine:v?'加倍':'不加倍',pick:C.v?'加倍':'不加倍',grade:v===C.v||Math.abs(C.p-0.53)<0.05?'ok':Math.abs(C.p-0.53)<0.12?'warn':'bad'});
+  if(C&&C.kind==='dbl') UI.dec.push({kind:'dbl',ids:G.cards[0].slice(),p:C.p,k:C.k,mine:v?'加倍':'不加倍',pick:C.v?'加倍':'不加倍',grade:v===C.v||Math.abs(C.p-C.th)<0.05?'ok':Math.abs(C.p-C.th)<0.12?'warn':'bad'});
   gDouble(G,0,v); advance();
 }
 function botBid(){
@@ -2030,11 +2074,12 @@ function needNet(cacheOnly){
   },cacheOnly);
   netProgress();
 }
-function masterOn(){ return SET.coach==='master'&&netReady()&&!G.exam; }
+function masterOn(){ return SET.coach==='master'&&netReady()&&!G.exam&&!(G.open&&G.land!==0); }   /* 大師沒學過「看得到地主的牌」，明牌局當農民時用模擬 */
 function netFor(who,S){ return netPlay(G.land,who,S.h[who],G.hist,isFree(G)?null:G.last); }
 function botPlay(){
   var w=G.turn, S=simS(G), mv;
-  if(G.lv[w]===4&&netReady()){ var o=netFor(w,S); mv=o.moves[o.best]; }
+  if(G.open&&w!==G.land&&G.lv[w]>=2) mv=mcChoose(S,w,null,90,G.seed+G.hist.length*131+w,null,null,1);      /* 看得到地主的牌 */
+  else if(G.lv[w]===4&&netReady()){ var o=netFor(w,S); mv=o.moves[o.best]; }
   else if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm); }
   else mv=policy(S,w,G.lv[w]);
   if(!mv.t&&isFree(G)){ var lo=lowestRank(S.h[w]); mv=mk(T_S,lo,1,[lo]); }
@@ -2062,7 +2107,7 @@ function humanTurn(){
   }
   var cands=candMoves(S,0), C={kind:'play',S:S,cands:cands,ev:null,done:true,pick:0,t0:Date.now(),sit:situation(S,0,G.land===0?null:G.botLeft)};
   if(cands.length>1){
-    C.ev=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv),baseOf(S),cands,320,G.seed+G.hist.length*977+11);
+    C.ev=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv,G.open),baseOf(S),cands,320,G.seed+G.hist.length*977+11);
     C.done=false;
     UI.ctimer=setTimeout(coachTick,30);
   }
@@ -2103,6 +2148,7 @@ function bidPlan(C){
 function coachPickMove(){ var C=UI.coach; return C.cands[SET.coach==='solid'?0:C.pick]; }
 function coachDo(){
   var C=UI.coach; if(!C||!C.done) return;
+  if(C.kind==='open'){ humanOpen(C.v); return; }
   if(C.kind==='dbl'){ humanDouble(C.v); return; }
   if(G.turn!==0) return;
   if(C.kind==='bid'){ humanBid(bidPlan(C).v); return; }
@@ -2178,6 +2224,9 @@ function recordPlay(C,mv,no){
 function onOver(){
   if(G.counted) return; G.counted=1;
   var R=G.result, me=0, isL=G.land===me, win=R.landWin===isL;
+  if(G.daily&&!G.replay&&LP.day[G.daily]===undefined){
+    LP.day[G.daily]=R.delta[0]; Object.keys(LP.day).sort().slice(0,-60).forEach(function(k){ delete LP.day[k]; }); save('dizhu-learn-1',LP);
+  }
   if(!G.exam&&!G.replay){
   ST.hands++; if(win){ ST.win++; ST.streak++; ST.best=Math.max(ST.best,ST.streak); } else ST.streak=0;
   if(isL){ ST.landN++; if(win) ST.landW++; } else { ST.farmN++; if(win) ST.farmW++; }
@@ -2214,11 +2263,13 @@ function seatHTML(i){
   var role=land<0?'':'<span class="role'+(i===land?' land':'')+'">'+(i===land?'地主':'農民')+'</span>';
   var h='<div class="seat'+(turn?' turn':'')+(G.phase==='play'&&G.cards[i].length<=2?' low':'')+'"><div class="who">'+role+'<span>'+(i===1?'下家':'上家')+'<i class="lvl">・'+LVS[G.lv[i]]+'</i></span><span class="cnt"><b class="num">'+G.cards[i].length+'</b> 張</span></div>';
   h+='<div class="pile">'+pileHTML(i)+'</div>';
-  if(((SET.peek&&!G.exam)||G.phase==='over')&&G.cards[i].length) h+='<div class="peek">'+(G.phase==='over'?'剩下：':'偷看：')+ranksOf(G.cards[i]).map(function(r){ return RN[r]; }).join(' ')+'</div>';
+  var shown=G.open&&i===G.land;
+  if(((SET.peek&&!G.exam)||shown||G.phase==='over')&&G.cards[i].length) h+='<div class="peek">'+(G.phase==='over'?'剩下：':shown?'<b class="warnc">明牌：</b>':'偷看：')+ranksOf(G.cards[i]).map(function(r){ return RN[r]; }).join(' ')+'</div>';
   return h+'</div>';
 }
 function statusText(){
   if(G.phase==='bid') return G.turn===0?'輪到你'+(G.mode==='score'?'叫分':(G.bid.stage==='call'?'叫地主':'搶地主')):(G.turn===1?'下家':'上家')+'考慮中…';
+  if(G.phase==='open') return G.land===0?'要不要明牌？':'地主考慮要不要明牌…';
   if(G.phase==='double') return '要不要加倍？';
   if(G.phase==='over') return '這一局結束';
   if(G.replay===2) return '教練代打同一副牌中…';
@@ -2234,6 +2285,8 @@ function renderTable(){
     h+='<span class="chip">'+(G.mode==='score'?'叫 <b>'+G.bid.hi+'</b> 分':'搶 <b>×'+Math.pow(2,G.bid.robs)+'</b>')+'</span>';
     if(G.bombs) h+='<span class="chip">炸彈 <b>×'+Math.pow(2,G.bombs)+'</b></span>';
     if(G.dbl[0]||G.dbl[1]||G.dbl[2]) h+='<span class="chip">加倍：'+[0,1,2].filter(function(i){ return G.dbl[i]; }).map(function(i){ return ['你','下家','上家'][i]; }).join('、')+'</span>';
+    if(G.open) h+='<span class="chip">明牌 <b>×2</b></span>';
+    if(G.daily) h+='<span class="chip"><b>每日一局</b></span>';
     if(G.replay) h+='<span class="chip"><b>重打</b></span>';
   } else h+='<span class="chip">'+(G.mode==='score'?'叫分制':'搶地主制')+(G.ns?'・不洗牌':'')+'</span>';
   h+='</span><span id="status">'+statusText()+'</span></div>';
@@ -2278,7 +2331,7 @@ function renderCtrl(){
   var el=$('ctrl'), h='', C=UI.coach, me=G.turn===0;
   if(G.phase==='over'){
     var R=G.result, isL=G.land===0, win=R.landWin===isL, d=R.delta[0];
-    var parts=(G.mode==='score'?'叫 '+G.bid.hi+' 分':'搶地主 ×'+Math.pow(2,G.bid.robs))+(R.bombs?' × 炸彈 '+Math.pow(2,R.bombs):'')+(R.spring?' × '+(R.spring==='spring'?'春天':'反春天')+' 2':'');
+    var parts=(G.mode==='score'?'叫 '+G.bid.hi+' 分':'搶地主 ×'+Math.pow(2,G.bid.robs))+(G.open?' × 明牌 2':'')+(R.bombs?' × 炸彈 '+Math.pow(2,R.bombs):'')+(R.spring?' × '+(R.spring==='spring'?'春天':'反春天')+' 2':'');
     var cnt={ok:0,warn:0,bad:0}; UI.dec.forEach(function(x){ cnt[x.grade]++; });
     h+='<div id="result"><div class="big '+(win?'goodc':'badc')+'">'+(win?'你贏了':'你輸了')+' <span class="num">'+(win?'+':'')+Math.abs(d)+'</span> 分</div>'+
        '<div class="mute">'+parts+' ＝ 每位農民 '+R.stake+' 分'+(G.dbl[0]||G.dbl[1]||G.dbl[2]?'；有加倍的人，他那一份再 ×2（地主加倍則兩份都 ×2）':'')+'。'+(isL?'你是地主，一個人對兩位農民，所以是兩份。':'你是農民，只算你這一份。')+'</div>'+
@@ -2291,7 +2344,7 @@ function renderCtrl(){
       var OG=(UI.orig&&UI.orig.G)||load('dizhu-orig-1',{G:null,dec:[]}).G, od=OG&&OG.result?OG.result.delta[0]:null;
       if(od!==null) h+='<div id="result"><b>'+(G.replay===2?'教練打':'重打')+'同一副牌：</b>原局 '+(od>0?'贏 ':'輸 ')+Math.abs(od)+' 分 → 這次 '+(win?'贏 ':'輸 ')+Math.abs(d)+' 分。<div class="mute">重打不計入統計。對手看到不同的出牌，也會跟著改變打法。</div></div>';
       h+='<button class="btn" id="bOrig">回原局檢討</button><button class="btn" id="bAgain">再重打一次</button><button class="btn pri" id="bNext">再來一局</button>';
-    } else h+='<button class="btn" id="bReview">逐步檢討</button><button class="btn pri" id="bNext">再來一局</button>';
+    } else h+=(G.daily?'<button class="btn" id="bDayShare">複製今天的成績</button>':'')+'<button class="btn" id="bReview">逐步檢討</button><button class="btn pri" id="bNext">再來一局</button>';
   } else if(G.phase==='bid'&&me){
     var rec=C&&C.done&&!G.exam&&SET.coach!=='off'?bidPlan(C).v:-1;
     if(G.mode==='score'){
@@ -2301,6 +2354,8 @@ function renderCtrl(){
       var call=G.bid.stage==='call';
       h+='<button class="btn'+(rec===0?' rec':'')+'" data-bid="0">'+(call?'不叫':'不搶')+'</button><button class="btn pri'+(rec===1?' rec':'')+'" data-bid="1">'+(call?'叫地主':'搶地主 ×2')+'</button>';
     }
+  } else if(G.phase==='open'&&G.land===0){
+    h+='<button class="btn" data-open="0">不明牌</button><button class="btn red" data-open="1">明牌 ×2</button>';
   } else if(G.phase==='double'){
     h+='<button class="btn" data-dbl="0">不加倍</button><button class="btn red" data-dbl="1">加倍 ×2</button>';
   } else if(G.phase==='play'&&me){
@@ -2325,6 +2380,7 @@ function optsTable(opts,mineName,pickName){
   return h+'</table></div>';
 }
 function deepHTML(S,k){
+  if(G.open&&S.land!==0) return '<p>地主攤了牌，剩下的就是隊友的牌，所以三家的牌都確定了。每個出法打 '+k+' 局，之後大家照規則式打法出牌，但每一手有 10% 會換成別的出法，看哪個出法最穩。你這一邊贏的比例就是勝率。</p>';
   var nU=S.n[1]+S.n[2], se=Math.round(100*0.5/Math.sqrt(Math.max(1,k)));
   return '<p>把還沒出現的 '+nU+' 張牌，照兩家的張數（'+S.n[1]+' 張、'+S.n[2]+' 張）隨機分下去'+(S.land!==0?'；地主還沒出的底牌固定放在地主手上':'')+'。一種分法叫一個世界。有出牌紀錄之後會先讀牌：跟對手之前的打法對不上的世界少用。</p>'+
     '<p>每個候選出法都在同一批 '+k+' 個世界裡把整局打完，之後每個人（包括你）都照規則式打法出牌。你這一邊贏的比例就是<b>勝率</b>，誤差大約 ±'+se+'%。</p>'+
@@ -2357,6 +2413,10 @@ function renderCoach(){
   }
   if(!C||SET.coach==='off'||G.phase==='over'||(G.turn!==0&&G.phase!=='double')){ el.innerHTML=''; return; }
   var tag=SET.coach==='solid'?'穩健教練':C.ev&&C.ev.net?'大師教練':'冠軍教練';
+  if(C.kind==='open'){
+    el.innerHTML='<div id="cline"><div class="t">'+tag+'：<b>'+(C.v?'明牌':'不明牌')+'</b><span class="p">不攤牌的勝率約 '+pct(C.p)+'（模擬 '+C.k+' 局）。攤牌後這一局 ×2，但兩位農民看得到你的牌，會打得準很多；勝率 85% 以上才建議。</span></div><button class="btn sm pri" id="bCoach">照教練</button></div>';
+    return;
+  }
   if(C.kind==='dbl'){
     el.innerHTML='<div id="cline"><div class="t">'+tag+'：<b>'+(C.v?'加倍':'不加倍')+'</b><span class="p">'+(G.land===0?'你當地主':'你當農民')+'，這手牌的勝率約 '+pct(C.p)+'（模擬 '+C.k+' 局）。加倍讓'+(G.land===0?'你跟兩位農民的輸贏都':'你這一份的輸贏')+' ×2，'+(C.v?'贏面過半就划算。':'贏面不到一半（或差不多）就別加。')+'</span></div><button class="btn sm pri" id="bCoach">照教練</button></div>';
     return;
@@ -2448,7 +2508,9 @@ function reviewHTML(){
   }
   function card(D,i){
     var h='<div class="dcard" id="dc'+i+'"><div class="hd"><span class="pill '+D.grade+'">'+GRADE_ZH[D.grade]+'</span>';
-    if(D.kind==='dbl'){
+    if(D.kind==='open'){
+      h+='<span>要不要明牌</span></div><div class="qcards">'+rowIds(D.ids)+'</div><div>你：<b>'+D.mine+'</b>　教練：<b>'+D.pick+'</b></div><div class="mute">不攤牌的勝率約 '+pct(D.p)+'（模擬 '+D.k+' 局），85% 以上才建議明牌。</div>';
+    } else if(D.kind==='dbl'){
       h+='<span>要不要加倍</span></div><div class="qcards">'+rowIds(D.ids)+'</div><div>你：<b>'+D.mine+'</b>　教練：<b>'+D.pick+'</b></div><div class="mute">當時的勝率約 '+pct(D.p)+'（模擬 '+D.k+' 局），過半才值得加倍。</div>';
     } else if(D.kind==='bid'){
       h+='<span>叫地主</span></div><div class="qcards">'+(D.ids?rowIds(D.ids):rowH(listOf(D.hand),true))+'</div>'+
@@ -2478,11 +2540,15 @@ function reviewHTML(){
   } else if(UI.dec.some(function(D){ return D.kind==='play'&&!D.forced; })) h+='<p class="goodc">這一局沒有讓勝率掉超過 3% 的出牌。</p>';
   if(UI.dec.length&&G.hist.length) h+='<button class="btn" data-re="c" style="width:100%;margin:6px 0">看'+(SET.coach==='solid'?'穩健':masterOn()?'大師':'冠軍')+'教練打同一副牌</button>';
   var bb=UI.dec.filter(function(D){ return D.kind!=='play'&&D.grade==='bad'; }).length;
-  if(bb) h+='<p class="warnc">另外，叫地主或加倍有 '+bb+' 個失誤，在下面「其他決定」裡。</p>';
+  if(bb) h+='<p class="warnc">另外，叫地主、加倍或明牌有 '+bb+' 個失誤，在下面「其他決定」裡。</p>';
   var rest=UI.dec.map(function(_,i){ return i; }).filter(function(i){ return key.indexOf(i)<0; });
   if(rest.length) h+=det('rrest',(key.length?'其他 ':'全部 ')+rest.length+' 個決定',rest.map(function(i){ return card(UI.dec[i],i); }).join(''),false);
   h+=det('rlog','整局出牌紀錄',logHTML(),false);
   return h;
+}
+function dayText(){
+  var c={ok:0,warn:0,bad:0}, d=G.result.delta[0]; UI.dec.forEach(function(x){ c[x.grade]++; });
+  return '地主軍師 每日一局 '+G.daily+'：'+(G.land===0?'當地主':'當農民')+(d>0?' 贏 ':' 輸 ')+Math.abs(d)+' 分（✓'+c.ok+' △'+c.warn+' ✗'+c.bad+'）https://wayuanzi-web.github.io/dizhu/';
 }
 function openModal(html){ openModal.from=document.activeElement; $('sheet').innerHTML=html; $('modal').classList.add('on'); $('sheet').scrollTop=0; var c=$('mClose'); if(c) c.focus(); }
 function closeModal(){ $('modal').classList.remove('on'); if(openModal.from&&openModal.from.isConnected) openModal.from.focus(); }
@@ -2522,6 +2588,7 @@ function bindGame(){
   $('v-game').addEventListener('click',function(e){
     var b=e.target.closest('button'); if(!b) return;
     if(b.dataset.bid!==undefined){ humanBid(+b.dataset.bid); return; }
+    if(b.dataset.open!==undefined){ humanOpen(+b.dataset.open); return; }
     if(b.dataset.dbl!==undefined){ humanDouble(+b.dataset.dbl); return; }
     if(b.dataset.tog){
       var k=b.dataset.tog;
@@ -2541,6 +2608,7 @@ function bindGame(){
       case 'bExNext': startExam(false); break;
       case 'bExAgain': startExam(true); break;
       case 'bOrig': backToOrig(); break;
+      case 'bDayShare': copyText(dayText()); break;
       case 'bAgain': startReplay(G.from,false); break;
       case 'bReview': openModal(reviewHTML()); break;
     }
@@ -2572,7 +2640,7 @@ function doHint(){
 
 'use strict';
 /* ===== 85-views：課程、殘局、統計、設定、啟動 ===== */
-var LP=load('dizhu-learn-1',{done:{},puz:{},wrong:[],ex:null,exHand:null,exam:0});
+var LP=load('dizhu-learn-1',{done:{},puz:{},wrong:[],ex:null,exHand:null,exam:0,day:{},dayHand:null});
 var LV={mode:'list'}, PZ={mode:'list',side:0,ea:zero15(),eb:zero15()};
 function allLessons(){ var o=[]; STAGES.forEach(function(s){ s.ls.forEach(function(l){ o.push(l); }); }); return o; }
 function lessonById(id){ return allLessons().filter(function(l){ return l.id===id; })[0]; }
@@ -2687,13 +2755,25 @@ function chipsH(c,side){
   var l=listOf(c).sort(function(x,y){ return y-x; });
   return l.length?l.map(function(r){ return '<button class="chip" data-rm="'+side+':'+r+'">'+RN[r]+' ✕</button>'; }).join(' '):'<span class="mute">（還沒放牌）</span>';
 }
+function pzLevel(i){ return +PUZZLES[i].split('|')[2]; }
+function pzTitle(i){ var k=0, j; for(j=0;j<=i;j++) if(pzLevel(j)===pzLevel(i)) k++; return ['初級','中級','高級'][pzLevel(i)]+' 第 '+k+' 關'; }
+function pzNext(i){ var j; for(j=i+1;j<PUZZLES.length;j++) if(pzLevel(j)===pzLevel(i)&&!LP.puz[j]) return j; for(j=0;j<PUZZLES.length;j++) if(!LP.puz[j]) return j; return -1; }
 function renderPuz(){
   var el=$('v-puz'), h='', i;
   if(PZ.mode==='list'){
     var dn=Object.keys(LP.puz).length;
-    h+='<h2>殘局闖關</h2><p class="mute">兩邊的牌都攤開，你先出，對手用求解器的最佳應法防守。每一關都只有一種領出必勝，而且照習慣先出最小的牌會輸。已過 '+dn+'／'+PUZZLES.length+' 關。</p><div class="grid">';
-    for(i=0;i<PUZZLES.length;i++) h+='<button class="lv'+(LP.puz[i]?' done':'')+'" data-pz="'+i+'">'+(i+1)+'</button>';
-    h+='</div><h2>殘局工作室</h2><p class="mute">自己擺兩人殘局（你先出），求解器直接算有沒有必勝走法，也可以打打看。每邊建議 10 張以內。</p>';
+    var tk=dayKey(), td=LP.day[tk], dk=Object.keys(LP.day).sort(), run=0, t=new Date(); t.setHours(12,0,0,0);
+    if(td===undefined) t.setDate(t.getDate()-1);
+    while(LP.day[t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2)]!==undefined){ run++; t.setDate(t.getDate()-1); }
+    h+='<h2>每日一局</h2><div class="box"><p style="margin-top:0">同一天，每個人拿到同一副牌、對手都是高手電腦。一天只記第一次的結果。</p>'+
+       (td===undefined?'<button class="btn pri" id="dayGo" style="width:100%">打今天的牌（'+tk.slice(5).replace('-','/')+'）</button>':'<p>今天（'+tk.slice(5).replace('-','/')+'）：<b class="'+(td>0?'goodc':'badc')+'">'+(td>0?'贏 ':'輸 ')+Math.abs(td)+' 分</b>，明天再來。</p>')+
+       (dk.length?'<p class="mute">連續 '+run+' 天・最近：'+dk.slice(-7).map(function(k){ return k.slice(5).replace('-','/')+' '+(LP.day[k]>0?'+':'')+LP.day[k]; }).join('、')+'</p>':'')+'</div>';
+    h+='<h2>殘局闖關</h2><p class="mute">兩邊的牌都攤開，你先出，對手用求解器的最佳應法防守。每一關都只有一種領出必勝，而且照習慣先出最小的牌會輸。已過 '+dn+'／'+PUZZLES.length+' 關。</p>';
+    ['初級','中級','高級'].forEach(function(nm,l){
+      var ix=[], dl=0; for(i=0;i<PUZZLES.length;i++) if(pzLevel(i)===l){ ix.push(i); if(LP.puz[i]) dl++; }
+      h+=det('pzl'+l,nm+'　'+dl+'／'+ix.length,'<div class="grid">'+ix.map(function(i,k){ return '<button class="lv'+(LP.puz[i]?' done':'')+'" data-pz="'+i+'">'+(k+1)+'</button>'; }).join('')+'</div>',l===0);
+    });
+    h+='<h2>殘局工作室</h2><p class="mute">自己擺兩人殘局（你先出），求解器直接算有沒有必勝走法，也可以打打看。每邊建議 10 張以內。</p>';
     h+='<div class="box"><div class="seg" style="display:inline-flex"><button data-side="0" class="'+(PZ.side===0?'on':'')+'">放到你這邊</button><button data-side="1" class="'+(PZ.side===1?'on':'')+'">放到對手那邊</button></div>'+
        '<div class="pick">'+RN.map(function(n,r){ return '<button data-add="'+r+'">'+(r>=13?n[0]+'王':n)+'</button>'; }).join('')+'</div>'+
        '<div>你：'+chipsH(PZ.ea,0)+'</div><div style="margin-top:6px">對手：'+chipsH(PZ.eb,1)+'</div>'+
@@ -2702,7 +2782,7 @@ function renderPuz(){
        '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" id="pzCodeLoad">載入代碼</button><button class="btn sm" id="pzCodeCopy">複製代碼</button></div>'+
        '<p class="mute" style="font-size:12px">代碼寫法：p-你的牌-對手的牌；T＝10、X＝小王、D＝大王。</p></div>';
   } else {
-    var mine=pzMine(), title=PZ.idx>=0?'第 '+(PZ.idx+1)+' 關':'自訂殘局';
+    var mine=pzMine(), title=PZ.idx>=0?pzTitle(PZ.idx):'自訂殘局';
     h+='<button class="btn sm" id="pzBack">← 殘局列表</button><h2>'+title+'</h2>';
     h+='<div class="box"><div class="mute">對手（'+cntN(PZ.b)+' 張）</div><div class="qcards">'+(cntN(PZ.b)?rowH(listOf(PZ.b),true):'出完了')+'</div>'+
        '<div class="mute">'+(PZ.last?'對手出了 <b style="color:var(--ink)">'+mvName(PZ.last)+'</b>，你要壓過或不出':'輪到你領出')+'</div></div>';
@@ -2713,7 +2793,7 @@ function renderPuz(){
     else h+='<p class="mute">'+(PZ.undo.length?'目前你有必勝走法。':(PZ.verdict?'求解結果：你有必勝走法。':'求解結果：對手防守正確的話你沒有必勝走法。'))+'</p>';
     h+='<div style="display:flex;gap:8px;flex-wrap:wrap">';
     if(!PZ.over) h+='<button class="btn" id="pzPass"'+(PZ.last?'':' disabled')+'>不出</button><button class="btn pri" id="pzGo">出牌</button>';
-    if(PZ.over==='win'&&PZ.idx>=0&&PZ.idx<PUZZLES.length-1) h+='<button class="btn pri" data-pz="'+(PZ.idx+1)+'">下一關</button>';
+    if(PZ.over==='win'&&PZ.idx>=0&&pzNext(PZ.idx)>=0) h+='<button class="btn pri" data-pz="'+pzNext(PZ.idx)+'">下一關</button>';
     h+='</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sm" id="pzUndo"'+(PZ.undo.length?'':' disabled')+'>悔一步</button><button class="btn sm" id="pzRe">重來</button>'+
        (PZ.over?'':'<button class="btn sm" id="pzAns">看正解</button>')+'<button class="btn sm" id="pzShare">複製這一關的代碼</button></div>';
     if(PZ.log.length) h+='<div class="box" id="log">'+PZ.log.map(esc).join('　→　')+'</div>';
@@ -2731,6 +2811,7 @@ function parsePz(s){
 function puzClick(e){
   var b=e.target.closest('button'); if(!b) return;
   var d=b.dataset, i;
+  if(b.id==='dayGo'){ if(startDaily()) showView('game'); return; }
   if(d.pz!==undefined){ i=+d.pz; var p=PUZZLES[i].split('|'); pzLoad(parseCode(p[0]),parseCode(p[1]),i); }
   else if(d.side!==undefined) PZ.side=+d.side;
   else if(d.add!==undefined){
@@ -2799,6 +2880,7 @@ function renderSet(){
   $('v-set').innerHTML='<h2>設定</h2>'+
     row('玩法','下一局生效。叫分制：1–3 分；搶地主制：每搶一次 ×2，另可加倍。',segH('mode',[['score','叫分制'],['rob','搶地主制']]))+
     row('不洗牌','牌只切不洗、一疊一疊發，炸彈和長順變多。下一局生效。',segH('ns',oo))+
+    row('明牌','地主出第一張牌前可以攤牌：這一局 ×2，但農民看得到牌。普通以上的電腦農民會利用這個資訊。下一局生效。',segH('open',oo))+
     row('對手等級','新手不拆牌不配合；普通照規則式打法；高手每一步用模擬選牌；大師是公開的強 AI（DouZero）。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手'],[4,'大師']]))+
     '<p class="mute netp" style="font-size:12px">'+netText()+'</p>'+
     row('聲音','報牌用手機內建的語音念出牌型。',segH('snd',[[0,'靜音'],[1,'音效'],[2,'音效＋報牌']]))+
@@ -2809,7 +2891,7 @@ function renderSet(){
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 0.7。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 0.8。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;
