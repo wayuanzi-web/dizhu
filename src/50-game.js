@@ -8,7 +8,7 @@ function sortIds(ids){ return ids.sort(function(a,b){ return cardRank(b)-cardRan
 function ranksOf(ids){ return ids.map(cardRank); }
 
 function newGame(o){
-  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first};
+  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first,ask:!!o.ask,open:0};
   dealGame(G);
   return G;
 }
@@ -53,8 +53,10 @@ function setLandlord(G,who){
   G.cards[who]=sortIds(G.cards[who].concat(G.bottom));
   G.botLeft=cntOf(ranksOf(G.bottom));
   G.turn=who;
-  G.phase=G.mode==='rob'?'double':'play';
+  G.phase=G.ask?'open':G.mode==='rob'?'double':'play';
 }
+/* 明牌：地主拿完底牌、出第一張牌之前決定要不要攤牌。攤了，三家都看得到地主的牌，這一局倍數 ×2 */
+function gOpen(G,v){ G.open=v?1:0; G.phase=G.mode==='rob'?'double':'play'; G.turn=G.land; }
 /* 叫分制：v=0 不叫、1–3 分。搶地主制：v=0 不叫／不搶、1 叫／搶。回傳 'redeal'｜'land'｜'' */
 function gBid(G,v){
   var who=G.turn, B=G.bid, i;
@@ -132,7 +134,7 @@ function idsForMove(G,who,mv){
   }
   return out;
 }
-function stakeBase(G){ return G.mode==='score'?G.bid.hi:Math.pow(2,G.bid.robs); }
+function stakeBase(G){ return (G.mode==='score'?G.bid.hi:Math.pow(2,G.bid.robs))*(G.open?2:1); }
 function curMult(G){ return stakeBase(G)*Math.pow(2,G.bombs); }
 function finishGame(G,winner){
   var L=G.land, a=nextP(L), b=nextP(a), landWin=winner===L, spring=null;
