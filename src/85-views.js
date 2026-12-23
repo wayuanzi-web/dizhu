@@ -227,23 +227,24 @@ function renderSet(){
   $('v-set').innerHTML='<h2>設定</h2>'+
     row('玩法','下一局生效。叫分制：1–3 分；搶地主制：每搶一次 ×2，另可加倍。',segH('mode',[['score','叫分制'],['rob','搶地主制']]))+
     row('不洗牌','牌只切不洗、一疊一疊發，炸彈和長順變多。下一局生效。',segH('ns',oo))+
-    row('對手等級','新手不拆牌不配合；普通照規則式打法；高手每一步用模擬選牌。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手']]))+
+    row('對手等級','新手不拆牌不配合；普通照規則式打法；高手每一步用模擬選牌；大師是公開的強 AI（DouZero）。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手'],[4,'大師']]))+
+    '<p class="mute netp" style="font-size:12px">'+netText()+'</p>'+
     row('聲音','報牌用手機內建的語音念出牌型。',segH('snd',[[0,'靜音'],[1,'音效'],[2,'音效＋報牌']]))+
     row('速度','',segH('speed',[[1,'慢'],[2,'中'],[3,'快'],[4,'超快']]))+
-    row('教練','冠軍：用模擬算每種出法的勝率。穩健：只照規則式打法建議。關掉後仍會在背景評分，打完可以檢討。',segH('coach',[['champ','冠軍'],['solid','穩健'],['off','關']]))+
+    row('教練','大師：DouZero 估的勝率，最強。冠軍：用模擬算每種出法的勝率。穩健：只照規則式打法建議。關掉後仍會在背景評分，打完可以檢討。',segH('coach',[['master','大師'],['champ','冠軍'],['solid','穩健'],['off','關']]))+
     row('偷看對手的牌','練習用。',segH('peek',oo))+
     row('記牌器','每個點數別人手上還有幾張。',segH('counter',oo))+
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 0.6。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去（只有第一次會下載標題字型）。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 0.7。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;
   if(b.dataset.set){
     var k=b.dataset.set, v=b.dataset.val;
     SET[k]=v==='true'?true:v==='false'?false:(/^\d+$/.test(v)?+v:v);
-    save('dizhu-set-1',SET); renderSet();
+    save('dizhu-set-1',SET); if((k==='lv'||k==='coach')&&wantNet()&&!netReady()){ needNet(); } renderSet();
   } else if(b.id==='setNew'){ startHand(); showView('game'); }
 }
 
@@ -266,6 +267,7 @@ function boot(saved){
     if(b.dataset.sure){ ['hands','win','landN','landW','farmN','farmW','score','bombs','spring','streak','best','ok','warn','bad','bidOk','bidN'].forEach(function(k){ ST[k]=0; }); save('dizhu-stats-1',ST); renderStats(); }
     else { b.dataset.sure=1; b.textContent='再按一次確定清除'; }
   });
+  needNet(true);
   var hp=parsePz(location.hash);
   var sv=(saved&&saved.G)?saved:load('dizhu-hand-1',{G:null,dec:[]});
   var m=/[?&]seed=(\d+)/.exec(location.search);

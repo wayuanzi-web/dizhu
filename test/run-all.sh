@@ -7,10 +7,12 @@ node test/t1.js
 node test/t2.js 1000
 node test/t5.js
 node test/t9.js
+node test/t10.js
 node test/ui1.js 5 2
 node test/ui2.js 390
 node test/ui2.js 1280
 node test/ui3.js
 node test/ui4.js coach
 node test/ui5.js
+node test/ui6.js
 node test/web.js

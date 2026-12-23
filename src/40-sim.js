@@ -91,7 +91,7 @@ function buildObs(hist,land,me){
   return obs.slice(-READ_M);
 }
 /* 一個世界的份量：每個決定「一樣」×1、「都有出但不同手」×mid、「一個出一個不出」×eps */
-var READ_W = {1:[0.5,0.12],2:[0.55,0.22],3:[0.7,0.4]};
+var READ_W = {1:[0.5,0.12],2:[0.55,0.22],3:[0.7,0.4],4:[0.7,0.4]};
 function worldWeight(K,hs){
   var obs=K.obs, w=1, i, j, o, h, S, pm, lv, P;
   for(i=0;i<obs.length;i++){
