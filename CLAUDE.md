@@ -6,3 +6,5 @@
 - 首次上線之後走 PR：開分支 → 推 → CI 的 `test` 通過 → 合併；GitHub Pages 從 `main` 根目錄發布。
 - 改打法（`30-policy.js`）要用同樣的牌配對比較（`test/t8.js`），確定變強才採用。
 - 存檔鍵：`dizhu-set-1`、`dizhu-stats-1`、`dizhu-learn-1`、`dizhu-hand-1`；改格式要能讀舊存檔。
+- 大師（DouZero-WP）：`src/55-net.js`（編碼＋推論）、`model/*.bin`（12 位元權重，`tools/export_model.py` 產生，Apache-2.0，授權在 `model/`）。改編碼要過 `test/t10.js`；勝率校正表 `NET_CAL` 用 `test/netcal.js` 檢查。
+- 實力比較：`node test/arena.js 地主 農民 種子 秒數`（novice policy high champ net），同樣的種子是同樣的牌。

@@ -9,10 +9,10 @@ function pct(x){ return Math.round(x*100)+'%'; }
 function esc(s){ return String(s).replace(/[&<>]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); }
 
 var SET=load('dizhu-set-1',{mode:'score',ns:false,lv:2,speed:2,coach:'champ',peek:false,counter:true,autopass:true,auto:false,snd:2});
-if([1,2,3].indexOf(SET.lv)<0) SET.lv=2; if([1,2,3,4].indexOf(SET.speed)<0) SET.speed=2; if([0,1,2].indexOf(SET.snd)<0) SET.snd=2; if(['champ','solid','off'].indexOf(SET.coach)<0) SET.coach='champ'; if(SET.mode!=='rob') SET.mode='score';
+if([1,2,3,4].indexOf(SET.lv)<0) SET.lv=2; if([1,2,3,4].indexOf(SET.speed)<0) SET.speed=2; if([0,1,2].indexOf(SET.snd)<0) SET.snd=2; if(['master','champ','solid','off'].indexOf(SET.coach)<0) SET.coach='champ'; if(SET.mode!=='rob') SET.mode='score';
 var ST=load('dizhu-stats-1',{hands:0,win:0,landN:0,landW:0,farmN:0,farmW:0,score:0,bombs:0,spring:0,streak:0,best:0,ok:0,warn:0,bad:0,bidOk:0,bidN:0});
 var G=null, UI={sel:{},hints:null,hintI:-1,timer:0,ctimer:0,coach:null,dec:[],open:{},cant:false,view:'game'};
-var SPEEDS=['慢','中','快','超快'], LVS=['','新手','普通','高手'], COACH={champ:'冠軍',solid:'穩健',off:'關'};
+var SPEEDS=['慢','中','快','超快'], LVS=['','新手','普通','高手','大師'], COACH={master:'大師',champ:'冠軍',solid:'穩健',off:'關'};
 function delay(){ return [1000,600,330,130][SET.speed-1]; }
 function toast(msg){ var t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(function(){ t.style.display='none'; },2200); }
 function armCtrl(){ var c=$('ctrl'), k=$('coach'); c.classList.add('arm'); k.classList.add('arm'); clearTimeout(armCtrl.t); armCtrl.t=setTimeout(function(){ c.classList.remove('arm'); k.classList.remove('arm'); },450); }
@@ -139,12 +139,36 @@ function startHand(seed,exam){
   clearTimeout(UI.timer); stopCoach();
   if(!exam&&G&&G.exam&&G.phase!=='over'){ LP.exHand={G:G,dec:UI.dec}; save('dizhu-learn-1',LP); }
   G=newGame({seed:seed||((Date.now()^(Math.random()*1e9))>>>0),mode:exam?'score':SET.mode,ns:!exam&&SET.ns,lv:exam?[0,3,3]:[0,SET.lv,SET.lv],first:exam?null:ST.hands%3});
+  if(NETL.state!=='err') needNet();
   if(exam){ G.exam=1; G.exn0=LP.ex.n; }
   UI.dec=[]; UI.sel={}; UI.coach=null; UI.anim=-1;
   sfx('deal');
   advance();
   var hd=$('hand'); hd.classList.add('deal'); setTimeout(function(){ hd.classList.remove('deal'); },700);
 }
+/* 重打：從這一局的第 no 手重新開始（同一副牌），不計入統計；原局先留著 */
+function startReplay(no,byCoach){
+  var hs=handAt(no), O=G.replay?UI.orig:{G:G,dec:UI.dec}, g=JSON.parse(JSON.stringify(G)), i, e, j;
+  g.cards=hs; g.hist=g.hist.slice(0,no); g.pl=zero15(); g.np=[0,0,0]; g.bombs=0; g.last=null; g.lw=-1; g.result=null; g.counted=0; g.phase='play';
+  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; g.turn=g.land;
+  for(i=0;i<no;i++){
+    e=g.hist[i];
+    if(e.mv.t){
+      for(j=0;j<e.mv.c.length;j++){ g.pl[e.mv.c[j]]++; if(e.who===g.land&&g.botLeft[e.mv.c[j]]>0) g.botLeft[e.mv.c[j]]--; }
+      g.last=e.mv; g.lw=e.who; g.np[e.who]++; if(e.mv.t>=T_B) g.bombs++;
+    }
+    g.turn=nextP(e.who);
+  }
+  g.replay=byCoach?2:1; g.from=no;
+  UI.orig=O; save('dizhu-orig-1',O); closeModal();
+  clearTimeout(UI.timer); stopCoach(); G=g; UI.dec=[]; UI.sel={}; UI.coach=null; UI.anim=-1; window.scrollTo(0,0); advance();
+}
+function backToOrig(){
+  if(!UI.orig) UI.orig=load('dizhu-orig-1',{G:null,dec:[]});
+  if(!UI.orig.G){ startHand(); return; }
+  clearTimeout(UI.timer); stopCoach(); G=UI.orig.G; UI.dec=UI.orig.dec; UI.coach=null; UI.sel={}; UI.anim=-1; persist(); render(); openModal(reviewHTML());
+}
+function autoOn(){ return (SET.auto&&!G.exam)||G.replay===2; }
 function persist(){ save('dizhu-hand-1',{G:G,dec:UI.dec}); }
 function advance(){
   clearTimeout(UI.timer); stopCoach();
@@ -169,9 +193,9 @@ function scheduleAuto(){
   var mine=G.phase==='double'||(G.turn===0&&G.phase!=='over');
   if(!mine) return;
   clearTimeout(UI.timer);
-  if(G.phase==='play'&&UI.cant&&SET.autopass){ UI.timer=setTimeout(function(){ humanPlay([]); },Math.max(650,delay())); return; }
-  if(!SET.auto||G.exam||!UI.coach||!UI.coach.done) return;
-  UI.timer=setTimeout(function(){ if(SET.auto) coachDo(); },Math.max(350,delay()));
+  if(G.phase==='play'&&UI.cant&&(SET.autopass||G.replay===2)){ UI.timer=setTimeout(function(){ humanPlay([]); },Math.max(650,delay())); return; }
+  if(!autoOn()||!UI.coach||!UI.coach.done) return;
+  UI.timer=setTimeout(function(){ if(autoOn()) coachDo(); },Math.max(350,delay()));
 }
 /* 加倍：看得到自己的牌和底牌，模擬 240 局；別人已經決定，贏面過半就值得加 */
 function startDblCoach(){
@@ -193,9 +217,26 @@ function botBid(){
   if(gBid(G,v)==='redeal') toast('沒有人叫地主，重新發牌');
   advance();
 }
+/* 大師：對手等級或教練用到時才需要模型；沒準備好就先用高手／冠軍頂著 */
+function wantNet(){ return SET.lv===4||SET.coach==='master'; }
+function netProgress(){ Array.prototype.forEach.call(document.querySelectorAll('.netp'),function(e){ e.textContent=netText(); }); }
+function netText(){ return netReady()?'大師模型已在這台裝置，離線也能用。':NETL.state==='load'?'下載大師模型… '+Math.min(99,Math.round(100*NETL.got/NET_SIZE))+'%':NETL.state==='err'?'大師模型沒下載成功，先用高手和冠軍代替。連上網路後再選一次「大師」。':'大師第一次使用要下載約 7 MB。'; }
+function needNet(cacheOnly){
+  if(!wantNet()||netReady()) return;
+  netLoad(function(ok){
+    if(!ok&&!cacheOnly) toast('大師模型沒下載成功，先用高手和冠軍代替');
+    if(ok&&!cacheOnly) toast('大師準備好了');
+    if(UI.view==='set') renderSet();
+    if(ok&&G&&G.phase==='play'&&G.turn===0&&masterOn()&&UI.view==='game'){ stopCoach(); humanTurn(); renderCtrl(); renderCoach(); scheduleAuto(); }
+  },cacheOnly);
+  netProgress();
+}
+function masterOn(){ return SET.coach==='master'&&netReady()&&!G.exam; }
+function netFor(who,S){ return netPlay(G.land,who,S.h[who],G.hist,isFree(G)?null:G.last); }
 function botPlay(){
   var w=G.turn, S=simS(G), mv;
-  if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm); }
+  if(G.lv[w]===4&&netReady()){ var o=netFor(w,S); mv=o.moves[o.best]; }
+  else if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm); }
   else mv=policy(S,w,G.lv[w]);
   if(!mv.t&&isFree(G)){ var lo=lowestRank(S.h[w]); mv=mk(T_S,lo,1,[lo]); }
   gPlay(G,w,idsForMove(G,w,mv)); fxPlay(w,mv);
@@ -212,6 +253,14 @@ function startBidCoach(){
 function humanTurn(){
   var S=simS(G), free=isFree(G);
   UI.cant=!free&&!genFollow(S.h[0],G.last).length;
+  if(masterOn()&&!UI.cant){
+    var o=netFor(0,S), M={kind:'play',S:S,cands:o.moves,ev:o.moves.length>1?new NetEval(o,G.land===0):null,done:true,pick:o.best,t0:Date.now(),sit:situation(S,0,G.land===0?null:G.botLeft)};
+    if(M.ev&&G.hist.length){                       /* 讀牌照舊在背景算，算好才補上 */
+      M.rd=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv),baseOf(S),[PASS],320,G.seed+G.hist.length*977+11);
+      if(M.rd.reading) UI.ctimer=setTimeout(readTick,60);
+    }
+    UI.coach=M; return;
+  }
   var cands=candMoves(S,0), C={kind:'play',S:S,cands:cands,ev:null,done:true,pick:0,t0:Date.now(),sit:situation(S,0,G.land===0?null:G.botLeft)};
   if(cands.length>1){
     C.ev=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv),baseOf(S),cands,320,G.seed+G.hist.length*977+11);
@@ -219,6 +268,11 @@ function humanTurn(){
     UI.ctimer=setTimeout(coachTick,30);
   }
   UI.coach=C;
+}
+function readTick(){
+  var C=UI.coach; if(!C||!C.rd) return;
+  if(C.rd.prep(Date.now(),16)){ C.ev.read=C.rd.read; C.rd=null; renderCoach(); return; }
+  UI.ctimer=setTimeout(readTick,0);
 }
 function coachTick(){
   var C=UI.coach; if(!C||C.done) return;
@@ -283,23 +337,30 @@ function humanPlay(ids){
   fxPlay(0,r.mv);
   advance();
 }
+/* 給表格用的出法清單；大師會列出全部合法出法，只留前 7 名和你出的那一手 */
+function evOpts(ev,cands,keep){
+  var a=cands.map(function(c,j){ return {name:mvName(c),r:ev.rate(j),pt:ev.pt?ev.pt[j]/ev.k:null,j:j}; });
+  if(ev.net) a=a.sort(function(x,y){ return ev.q[y.j]-ev.q[x.j]; }).filter(function(x,i){ return i<7||x.j===keep; });
+  return a;
+}
 function recordPlay(C,mv,no){
   var S=C.S, ev=C.ev, cands=C.cands, key=mvKey(mv), idx=-1, i;
   for(i=0;i<cands.length;i++) if(mvKey(cands[i])===key) idx=i;
   var D={kind:'play',no:no,hand:S.h[0].slice(),last:S.last,lw:S.lw,free:!S.last||S.lw===0,n:S.n.slice(),land:S.land,
          mine:mvName(mv),sit:C.sit,opts:[],k:0,grade:'ok',forced:!ev};
   if(ev){
-    var minK=G.exam?200:80;
-    if(ev.k<minK){ ev.maxK=Math.max(ev.maxK,minK); while(ev.k<minK) ev.step(200); }
-    var pick=pickFromEval(ev,0.015), best=ev.bestIdx(), rMine;
+    var minK=G.exam?200:80, NE=!!ev.net;
+    if(!NE&&ev.k<minK){ ev.maxK=Math.max(ev.maxK,minK); while(ev.k<minK) ev.step(200); }
+    var pick=NE?ev.b:pickFromEval(ev,0.015), best=ev.bestIdx(), rMine;
     if(idx>=0) rMine=ev.rate(idx);
+    else if(NE) rMine=netRate(netEval(netState(S.land,0,S.h[0],G.hist.slice(0,no)),[mv])[0],S.land===0);
     else {
       var e2=new Evaluator(ev.K,ev.base,[mv],ev.maxK,G.seed+no*977+11); e2.stopAt=ev.k; e2.step(1e9); rMine=e2.rate(0);
     }
     var ref=Math.max(ev.rate(best),ev.rate(pick));
     D.k=ev.k; D.rMine=rMine; D.pick=mvName(cands[pick]); D.rPick=ev.rate(pick);
     D.grade=(idx===pick)?'ok':gradeOf(ref-rMine);
-    D.opts=cands.map(function(c,j){ return {name:mvName(c),r:ev.rate(j),pt:ev.pt[j]/ev.k}; });
+    D.opts=evOpts(ev,cands,idx); D.net=NE?1:0;
     if(idx<0) D.opts.push({name:mvName(mv),r:rMine,pt:null});
     D.why=reasonFor(S,0,cands[pick]);
     D.read=ev.read;
@@ -308,7 +369,8 @@ function recordPlay(C,mv,no){
     D.actMine=act(mv); D.actPick=act(cands[pick]);
   } else { D.pick=mvName(cands[0]); D.why=reasonFor(S,0,cands[0]); }
   UI.dec.push(D);
-  if(!G.exam){ ST[D.grade]++; save('dizhu-stats-1',ST); }
+  if(G.replay){}
+  else if(!G.exam){ ST[D.grade]++; save('dizhu-stats-1',ST); }
   else if(ev){
     var rs=D.opts.map(function(o){ return o.r; });
     if(Math.max.apply(null,rs)-Math.min.apply(null,rs)>=0.10){ D.counted=1; exAdd(D.grade); }
@@ -317,7 +379,7 @@ function recordPlay(C,mv,no){
 function onOver(){
   if(G.counted) return; G.counted=1;
   var R=G.result, me=0, isL=G.land===me, win=R.landWin===isL;
-  if(!G.exam){
+  if(!G.exam&&!G.replay){
   ST.hands++; if(win){ ST.win++; ST.streak++; ST.best=Math.max(ST.best,ST.streak); } else ST.streak=0;
   if(isL){ ST.landN++; if(win) ST.landW++; } else { ST.farmN++; if(win) ST.farmW++; }
   ST.score+=R.delta[0]; ST.bombs+=R.bombs; if(R.spring) ST.spring++;
@@ -360,6 +422,7 @@ function statusText(){
   if(G.phase==='bid') return G.turn===0?'輪到你'+(G.mode==='score'?'叫分':(G.bid.stage==='call'?'叫地主':'搶地主')):(G.turn===1?'下家':'上家')+'考慮中…';
   if(G.phase==='double') return '要不要加倍？';
   if(G.phase==='over') return '這一局結束';
+  if(G.replay===2) return '教練代打同一副牌中…';
   if(G.turn!==0) return (G.turn===1?'下家':'上家')+'出牌中…';
   if(isFree(G)) return '輪到你領出，可以出任何牌型';
   return '要壓過'+(G.lw===1?'下家':'上家')+'的 '+mvName(G.last)+(UI.cant?'：你沒有牌壓得過':'');
@@ -372,6 +435,7 @@ function renderTable(){
     h+='<span class="chip">'+(G.mode==='score'?'叫 <b>'+G.bid.hi+'</b> 分':'搶 <b>×'+Math.pow(2,G.bid.robs)+'</b>')+'</span>';
     if(G.bombs) h+='<span class="chip">炸彈 <b>×'+Math.pow(2,G.bombs)+'</b></span>';
     if(G.dbl[0]||G.dbl[1]||G.dbl[2]) h+='<span class="chip">加倍：'+[0,1,2].filter(function(i){ return G.dbl[i]; }).map(function(i){ return ['你','下家','上家'][i]; }).join('、')+'</span>';
+    if(G.replay) h+='<span class="chip"><b>重打</b></span>';
   } else h+='<span class="chip">'+(G.mode==='score'?'叫分制':'搶地主制')+(G.ns?'・不洗牌':'')+'</span>';
   h+='</span><span id="status">'+statusText()+'</span></div>';
   h+='<div id="mypile">'+(land>=0?'<span class="role'+(land===0?' land':'')+'">你是'+(land===0?'地主':'農民')+'</span>':'')+pileHTML(0)+'</div>';
@@ -424,6 +488,10 @@ function renderCtrl(){
       var X=LP.ex, fin=X.n>=EX_NEED, sc=X.n?X.s/X.n:0;
       h+='<div id="result"><div class="big '+(fin?(sc>=EX_PASS?'goodc':'badc'):'')+'">'+(fin?(sc>=EX_PASS?'考核過關':'考核沒過'):'考核進行中')+' <span class="num">'+pct(sc)+'</span></div><div class="mute">已評 '+X.n+'／'+EX_NEED+' 個決定：✓ '+X.ok+'、△ '+X.warn+'（算半分）、✗ '+X.bad+'。平均 '+pct(EX_PASS)+' 過關，跟牌局輸贏無關。</div></div>';
       h+='<button class="btn" id="bReview">逐步檢討</button>'+(fin?'<button class="btn" id="bExAgain">再考一次</button><button class="btn pri" id="bNext">回一般牌局</button>':'<button class="btn pri" id="bExNext">下一局</button>');
+    } else if(G.replay){
+      var OG=(UI.orig&&UI.orig.G)||load('dizhu-orig-1',{G:null,dec:[]}).G, od=OG&&OG.result?OG.result.delta[0]:null;
+      if(od!==null) h+='<div id="result"><b>'+(G.replay===2?'教練打':'重打')+'同一副牌：</b>原局 '+(od>0?'贏 ':'輸 ')+Math.abs(od)+' 分 → 這次 '+(win?'贏 ':'輸 ')+Math.abs(d)+' 分。<div class="mute">重打不計入統計。對手看到不同的出牌，也會跟著改變打法。</div></div>';
+      h+='<button class="btn" id="bOrig">回原局檢討</button><button class="btn" id="bAgain">再重打一次</button><button class="btn pri" id="bNext">再來一局</button>';
     } else h+='<button class="btn" id="bReview">逐步檢討</button><button class="btn pri" id="bNext">再來一局</button>';
   } else if(G.phase==='bid'&&me){
     var rec=C&&C.done&&!G.exam&&SET.coach!=='off'?bidPlan(C).v:-1;
@@ -450,10 +518,10 @@ function det(key,title,body,defOpen){
   return '<details data-k="'+key+'"'+(o?' open':'')+'><summary>'+title+'</summary><div>'+body+'</div></details>';
 }
 function optsTable(opts,mineName,pickName){
-  var rows=opts.slice().sort(function(a,b){ return b.r-a.r; }), h='<div class="tw"><table><tr><th>出法</th><th>勝率</th><th class="n">平均倍數</th></tr>';
+  var rows=opts.slice().sort(function(a,b){ return b.r-a.r; }), PT=opts.some(function(o){ return typeof o.pt==='number'; }), h='<div class="tw"><table><tr><th>出法</th><th>勝率</th>'+(PT?'<th class="n">平均倍數</th>':'')+'</tr>';
   rows.forEach(function(o){
     h+='<tr class="'+(o.name===pickName?'best':'')+(o.name===mineName?' mine':'')+'"><td>'+(o.name===pickName?'★ ':'')+esc(o.name)+(o.name===mineName?'（你）':'')+'</td>'+
-       '<td><span class="bar" style="width:'+Math.round(o.r*60)+'px"></span><span class="num">'+pct(o.r)+'</span></td><td class="n">'+(o.pt===null||o.pt===undefined?'–':(o.pt>0?'+':'')+o.pt.toFixed(2))+'</td></tr>';
+       '<td><span class="bar" style="width:'+Math.round(o.r*60)+'px"></span><span class="num">'+pct(o.r)+'</span></td>'+(PT?'<td class="n">'+(typeof o.pt==='number'?(o.pt>0?'+':'')+o.pt.toFixed(2):'–')+'</td>':'')+'</tr>';
   });
   return h+'</table></div>';
 }
@@ -464,6 +532,11 @@ function deepHTML(S,k){
     '<p><b>平均倍數</b>：贏記正、輸記負，乘上那一局的炸彈和春天倍數，再取平均。勝率接近時看這個。</p>'+
     '<p>★ 是教練的建議：比規則式打法的首選勝率高出 1.5% 以上才換，不然維持原判斷，避免被誤差帶著走。</p>'+
     '<p class="mute">限制：模擬裡的對手看不到你的牌，也不會做很深的配合；數字是估計，不是保證。</p>';
+}
+function netDeep(){
+  return '<p>大師是公開的鬥地主 AI「DouZero」：它自己跟自己打了非常多局，學會看手牌、已出的牌、張數和最近 15 手，替每一種合法出法打分數。它跟你一樣看不到別人的牌。</p>'+
+    '<p>原始分數對農民太樂觀，所以顯示的勝率用大師互打的實際輸贏校正過，前提是<b>之後每個人都打得像大師</b>。對手比較弱時，實際會更好打。</p>'+
+    '<p class="mute">它只給分數，不會說理由；「為什麼這樣出」是另外照牌面規則寫的說明，不一定是它的想法。它不會叫地主，叫牌和加倍用的是原本的模擬。</p>';
 }
 function readHTML(R,land){
   if(!R||!R.rows.length) return '';
@@ -484,7 +557,7 @@ function renderCoach(){
     return;
   }
   if(!C||SET.coach==='off'||G.phase==='over'||(G.turn!==0&&G.phase!=='double')){ el.innerHTML=''; return; }
-  var tag=SET.coach==='champ'?'冠軍教練':'穩健教練';
+  var tag=SET.coach==='solid'?'穩健教練':C.ev&&C.ev.net?'大師教練':'冠軍教練';
   if(C.kind==='dbl'){
     el.innerHTML='<div id="cline"><div class="t">'+tag+'：<b>'+(C.v?'加倍':'不加倍')+'</b><span class="p">'+(G.land===0?'你當地主':'你當農民')+'，這手牌的勝率約 '+pct(C.p)+'（模擬 '+C.k+' 局）。加倍讓'+(G.land===0?'你跟兩位農民的輸贏都':'你這一份的輸贏')+' ×2，'+(C.v?'贏面過半就划算。':'贏面不到一半（或差不多）就別加。')+'</span></div><button class="btn sm pri" id="bCoach">照教練</button></div>';
     return;
@@ -505,16 +578,16 @@ function renderCoach(){
   } else {
     var mv=coachPickMove(), pi=C.cands.indexOf(mv);
     h+='<div id="cline"><div class="t">'+tag+'：<b>'+esc(mvName(mv))+'</b><span class="p" id="cprog">'+
-      (C.ev?(C.done?'這樣出，你這一邊的勝率約 '+pct(C.ev.rate(pi))+'（模擬 '+C.ev.k+' 局）':'模擬中… '+C.ev.k+'／'+C.ev.maxK):(UI.cant?'沒有牌壓得過':'只有這一種出法'))+
+      (C.ev?(C.done?'這樣出，你這一邊的勝率約 '+pct(C.ev.rate(pi))+(C.ev.net?'（大師估計）':'（模擬 '+C.ev.k+' 局）'):'模擬中… '+C.ev.k+'／'+C.ev.maxK):(UI.cant?'沒有牌壓得過':'只有這一種出法'))+
       (SET.coach==='solid'&&C.ev&&C.done&&C.pick!==0?'<br>冠軍教練會改出「'+esc(mvName(C.cands[C.pick]))+'」，勝率約 '+pct(C.ev.rate(C.pick))+'；評分以冠軍為準。':'')+'</span></div>'+
       '<button class="btn sm pri" id="bCoach"'+(C.done?'':' disabled')+'>照教練出</button></div>';
     var why2='<ul class="why">'+reasonFor(C.S,0,mv).concat(C.sit).map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>';
     h+=det('why','為什麼這樣出、現在的局勢',glossify(why2),false);
     if(C.ev&&C.done){
-      var opts=C.cands.map(function(c,j){ return {name:mvName(c),r:C.ev.rate(j),pt:C.ev.pt[j]/C.ev.k}; });
+      var opts=evOpts(C.ev,C.cands,-1);
       h+=det('tbl','每種出法的勝率',optsTable(opts,null,mvName(C.cands[C.pick])),false);
       if(C.ev.read&&C.ev.read.rows.length) h+=det('read','讀牌：對手手上有什麼',readHTML(C.ev.read,G.land),false);
-      h+=det('deep','勝率怎麼算的',glossify(deepHTML(C.S,C.ev.k)),false);
+      h+=det('deep','勝率怎麼算的',C.ev.net?netDeep():glossify(deepHTML(C.S,C.ev.k)),false);
     }
   }
   el.innerHTML=h;
@@ -524,7 +597,7 @@ function renderCoach(){
 function renderTogs(){
   if(G.exam){ $('togs').innerHTML='<button class="chip" data-tog="snd">聲音：<b>'+SNDS[SET.snd]+'</b></button><button class="chip" data-tog="speed">速度：<b>'+SPEEDS[SET.speed-1]+'</b></button>'; return; }
   $('togs').innerHTML='<button class="chip" data-tog="snd">聲音：<b>'+SNDS[SET.snd]+'</b></button><button class="chip" data-tog="speed">速度：<b>'+SPEEDS[SET.speed-1]+'</b></button><button class="chip" data-tog="coach">教練：<b>'+COACH[SET.coach]+'</b></button>'+
-    '<button class="chip" data-tog="peek">偷看：<b>'+(SET.peek?'開':'關')+'</b></button><button class="chip" data-tog="auto">託管：<b>'+(SET.auto?'開':'關')+'</b></button>';
+    '<button class="chip" data-tog="peek">偷看：<b>'+(SET.peek?'開':'關')+'</b></button><button class="chip" data-tog="auto">託管：<b>'+(SET.auto?'開':'關')+'</b></button>'+(wantNet()&&!netReady()?'<span class="mute netp" style="font-size:12px;flex:1 1 100%">'+netText()+'</span>':'');
 }
 function logHTML(){
   if(!G.hist.length) return '<p class="mute">還沒有人出牌。</p>';
@@ -548,17 +621,34 @@ function handAt(no){
   return hs.map(function(h){ return sortIds(h); });
 }
 function rowIds(ids){ return '<span class="row sm" style="display:inline-flex;vertical-align:middle">'+ids.map(function(id){ return cardHTML(id,'sm'); }).join('')+'</span>'; }
+/* 讓勝率掉最多的三手（掉超過 3% 才算） */
+function lossOf(D){ return D.kind==='play'&&!D.forced?Math.max(0,Math.max.apply(null,D.opts.map(function(o){ return o.r; }))-D.rMine):0; }
+function keyMoves(dec){
+  return dec.map(function(D,i){ return i; }).filter(function(i){ return dec[i].grade!=='ok'&&lossOf(dec[i])>0.03; }).sort(function(a,b){ return lossOf(dec[b])-lossOf(dec[a]); }).slice(0,3).sort(function(a,b){ return a-b; });
+}
+/* 勝率曲線：每次你出牌之後，你這一邊的估計勝率；點一下跳到那一手 */
+function curveHTML(dec){
+  var P=[]; dec.forEach(function(D,i){ if(D.kind==='play'&&!D.forced) P.push([i,D]); });
+  if(P.length<2) return '';
+  var W=340, H=120, L=30, x=function(k){ return L+k*(W-L-10)/(P.length-1); }, y=function(r){ return 8+(1-r)*(H-26); }, col={ok:'var(--good)',warn:'var(--warn)',bad:'var(--bad)'};
+  var h='<h3>你的勝率變化</h3><svg id="curve" viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="每次出牌後的估計勝率">';
+  [0,0.5,1].forEach(function(r){ h+='<line x1="'+L+'" x2="'+(W-6)+'" y1="'+y(r)+'" y2="'+y(r)+'" stroke="var(--line)"/><text x="'+(L-4)+'" y="'+(y(r)+3)+'" font-size="9" fill="var(--mute)" text-anchor="end">'+r*100+'%</text>'; });
+  h+='<polyline fill="none" stroke="var(--gold)" stroke-width="2" points="'+P.map(function(p,k){ return x(k).toFixed(1)+','+y(p[1].rMine).toFixed(1); }).join(' ')+'"/>';
+  P.forEach(function(p,k){ var D=p[1]; h+='<circle cx="'+x(k).toFixed(1)+'" cy="'+y(D.rMine).toFixed(1)+'" r="'+(D.grade==='ok'?3:5)+'" fill="'+col[D.grade]+'" data-dc="'+p[0]+'"><title>第 '+(D.no+1)+' 手 '+esc(D.mine)+' '+pct(D.rMine)+'</title></circle>'; });
+  h+='<text x="'+L+'" y="'+(H-3)+'" font-size="9" fill="var(--mute)">開局</text><text x="'+(W-6)+'" y="'+(H-3)+'" font-size="9" fill="var(--mute)" text-anchor="end">最後一次出牌</text></svg>';
+  return h+'<p class="mute" style="font-size:12px">大紅點是失誤，黃點是小失誤。曲線下降不一定是你打錯：別人出了好牌也會掉。</p>';
+}
 function reviewHTML(){
   var h='<div class="mh"><h2>逐步檢討</h2><button class="btn sm" id="mClose">關閉</button></div>', names=['你','下家','上家'];
   var cnt={ok:0,warn:0,bad:0}; UI.dec.forEach(function(x){ cnt[x.grade]++; });
-  h+='<p>你做了 '+UI.dec.length+' 個決定：<span class="pill ok">✓ '+cnt.ok+'</span> <span class="pill warn">△ '+cnt.warn+'</span> <span class="pill bad">✗ '+cnt.bad+'</span>　評分看的是「跟最好的出法差多少勝率」：3% 以內 ✓、10% 以內 △；最好的出法由冠軍教練的模擬決定。</p>';
+  h+='<p>你做了 '+UI.dec.length+' 個決定：<span class="pill ok">✓ '+cnt.ok+'</span> <span class="pill warn">△ '+cnt.warn+'</span> <span class="pill bad">✗ '+cnt.bad+'</span>　評分看的是「跟最好的出法差多少勝率」：3% 以內 ✓、10% 以內 △；最好的出法由'+(UI.dec.some(function(D){ return D.net; })?'大師教練':'冠軍教練的模擬')+'決定。</p>';
   if(G.result){
     var isL=G.land===0, win=G.result.landWin===isL;
     if(win&&cnt.bad) h+='<p class="warnc">這局贏了，但有 '+cnt.bad+' 個決定讓勝率掉超過 10%：贏不代表每一步都對。</p>';
     if(!win&&!cnt.bad&&!cnt.warn) h+='<p class="goodc">這局輸了，但每個決定都跟教練一樣好：輸在牌，不是輸在打法。</p>';
   }
-  UI.dec.forEach(function(D,i){
-    h+='<div class="dcard"><div class="hd"><span class="pill '+D.grade+'">'+GRADE_ZH[D.grade]+'</span>';
+  function card(D,i){
+    var h='<div class="dcard" id="dc'+i+'"><div class="hd"><span class="pill '+D.grade+'">'+GRADE_ZH[D.grade]+'</span>';
     if(D.kind==='dbl'){
       h+='<span>要不要加倍</span></div><div class="qcards">'+rowIds(D.ids)+'</div><div>你：<b>'+D.mine+'</b>　教練：<b>'+D.pick+'</b></div><div class="mute">當時的勝率約 '+pct(D.p)+'（模擬 '+D.k+' 局），過半才值得加倍。</div>';
     } else if(D.kind==='bid'){
@@ -578,8 +668,20 @@ function reviewHTML(){
           '<p class="mute">當時實際的牌（打的時候看不到）：</p><div class="qcards">下家 '+rowIds(hs[1])+'</div><div class="qcards">上家 '+rowIds(hs[2])+'</div>',false);
       }
     }
-    h+='</div>';
-  });
+    if(D.kind==='play') h+='<button class="btn sm" data-re="'+D.no+'" style="margin-top:6px">從這一手重打</button>';
+    return h+'</div>';
+  }
+  h+=curveHTML(UI.dec);
+  var key=keyMoves(UI.dec);
+  if(key.length){
+    h+='<h3>最關鍵的 '+key.length+' 手</h3><p class="mute">讓勝率掉最多的決定，先看這幾手就好。</p>';
+    key.forEach(function(i){ h+=card(UI.dec[i],i); });
+  } else if(UI.dec.some(function(D){ return D.kind==='play'&&!D.forced; })) h+='<p class="goodc">這一局沒有讓勝率掉超過 3% 的出牌。</p>';
+  if(UI.dec.length&&G.hist.length) h+='<button class="btn" data-re="c" style="width:100%;margin:6px 0">看'+(SET.coach==='solid'?'穩健':masterOn()?'大師':'冠軍')+'教練打同一副牌</button>';
+  var bb=UI.dec.filter(function(D){ return D.kind!=='play'&&D.grade==='bad'; }).length;
+  if(bb) h+='<p class="warnc">另外，叫地主或加倍有 '+bb+' 個失誤，在下面「其他決定」裡。</p>';
+  var rest=UI.dec.map(function(_,i){ return i; }).filter(function(i){ return key.indexOf(i)<0; });
+  if(rest.length) h+=det('rrest',(key.length?'其他 ':'全部 ')+rest.length+' 個決定',rest.map(function(i){ return card(UI.dec[i],i); }).join(''),false);
   h+=det('rlog','整局出牌紀錄',logHTML(),false);
   return h;
 }
@@ -626,7 +728,7 @@ function bindGame(){
       var k=b.dataset.tog;
       if(k==='speed') SET.speed=SET.speed%4+1;
       else if(k==='snd'){ SET.snd=(SET.snd+1)%3; if(SET.snd<2&&window.speechSynthesis) speechSynthesis.cancel(); unlockAudio(); }
-      else if(k==='coach') SET.coach=SET.coach==='champ'?'solid':SET.coach==='solid'?'off':'champ';
+      else if(k==='coach') { SET.coach={master:'champ',champ:'solid',solid:'off',off:'master'}[SET.coach]; needNet(); if(G.phase==='play'&&G.turn===0&&UI.coach&&!!(UI.coach.ev&&UI.coach.ev.net)!==masterOn()){ stopCoach(); humanTurn(); } }
       else SET[k]=!SET[k];
       save('dizhu-set-1',SET); render(); scheduleAuto();
       return;
@@ -639,11 +741,16 @@ function bindGame(){
       case 'bNext': case 'bExQuit': startHand(); break;
       case 'bExNext': startExam(false); break;
       case 'bExAgain': startExam(true); break;
+      case 'bOrig': backToOrig(); break;
+      case 'bAgain': startReplay(G.from,false); break;
       case 'bReview': openModal(reviewHTML()); break;
     }
   });
   document.addEventListener('toggle',function(e){ var d=e.target; if(d.dataset&&d.dataset.k) UI.open[d.dataset.k]=d.open; },true);
-  $('modal').addEventListener('click',function(e){ if(e.target.id==='modal'||e.target.id==='mClose') closeModal(); });
+  $('modal').addEventListener('click',function(e){
+    var r=e.target.closest('[data-re]'), c=e.target.closest('[data-dc]');
+    if(r){ if(r.dataset.re==='c') startReplay(0,true); else startReplay(+r.dataset.re,false); return; }
+    if(c){ var t=$('dc'+c.dataset.dc); if(t){ var o=t.closest('details'); if(o) o.open=true; t.scrollIntoView({block:'center'}); } return; } if(e.target.id==='modal'||e.target.id==='mClose') closeModal(); });
   window.addEventListener('resize',function(){ if(G&&UI.view==='game') renderHand(); });
 }
 function doHint(){
