@@ -4,6 +4,7 @@
 var CAND_ALT=4;   /* 領出時另外加幾種「別的拆法」 */
 /* 候選出法：第一個一定是規則式打法選的那一手 */
 function candMoves(S,me){
+  if(S.wild>=0) return candW(S,me);
   var H=S.h[me], free=!S.last||S.lw===me, out=[], seen={}, i, mv;
   function add(m){ var k=mvKey(m); if(!seen[k]){ seen[k]=1; out.push(m); } }
   add(policy(S,me,2));
@@ -40,9 +41,9 @@ function candMoves(S,me){
   return out;
 }
 function knownOf(S,me,botLeft,hist,lvm,open){
-  var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null};
+  var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null,wild:S.wild>=0?S.wild:-1};
   if(open&&me!==S.land){ K.open=S.h[S.land].slice(); return K; }     /* 明牌：地主的牌看得到，剩下的就是隊友的 */
-  if(hist&&hist.length) K.obs=buildObs(hist,S.land,me);
+  if(hist&&hist.length&&K.wild<0) K.obs=buildObs(hist,S.land,me);
   return K;
 }
 function baseOf(S){ return {last:S.last,lw:S.lw,bombs:S.bombs,np:S.np.slice()}; }
@@ -71,6 +72,7 @@ function topSingle(U){ for(var i=14;i>=0;i--) if(U[i]) return i; return -1; }
 
 /* 這一手牌的局勢重點（幾句話） */
 function situation(S,me,botLeft){
+  if(S.wild>=0) return situationW(S,me);
   var out=[], land=S.land, isL=me===land, U=unseenOf(S,me), a=nextP(me), b=nextP(a), i;
   var sp=split(S.h[me]);
   out.push('你的牌最省可以拆成 <b>'+sp.n+' 手</b>：'+sp.combos.map(mvName).join('、')+'。');
@@ -101,6 +103,7 @@ function situation(S,me,botLeft){
 
 /* 為什麼建議這一手（規則面的理由） */
 function reasonFor(S,me,mv){
+  if(S.wild>=0) return reasonW(S,me,mv);
   var out=[], land=S.land, isL=me===land, mate=isL?-1:3-me-land, nx=nextP(me), U=unseenOf(S,me);
   var free=!S.last||S.lw===me;
   var enMax=isL?Math.max(S.n[nx],S.n[nextP(nx)]):S.n[land];

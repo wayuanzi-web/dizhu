@@ -8,7 +8,7 @@ function sortIds(ids){ return ids.sort(function(a,b){ return cardRank(b)-cardRan
 function ranksOf(ids){ return ids.map(cardRank); }
 
 function newGame(o){
-  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first,ask:!!o.ask,open:0};
+  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first,ask:!!o.ask,open:0,lz:!!o.lz,wild:-1};
   dealGame(G);
   return G;
 }
@@ -44,7 +44,7 @@ function dealGame(G){
 function simS(G){
   return {h:[cntOf(ranksOf(G.cards[0])),cntOf(ranksOf(G.cards[1])),cntOf(ranksOf(G.cards[2]))],
           n:[G.cards[0].length,G.cards[1].length,G.cards[2].length],
-          land:G.land,turn:G.turn,last:G.last,lw:G.lw,pl:G.pl.slice(),bombs:G.bombs,np:G.np.slice()};
+          land:G.land,turn:G.turn,last:G.last,lw:G.lw,pl:G.pl.slice(),bombs:G.bombs,np:G.np.slice(),wild:G.wild>=0?G.wild:-1};
 }
 function isFree(G){ return !G.last||G.lw===G.turn; }
 
@@ -53,6 +53,7 @@ function setLandlord(G,who){
   G.cards[who]=sortIds(G.cards[who].concat(G.bottom));
   G.botLeft=cntOf(ranksOf(G.bottom));
   G.turn=who;
+  if(G.lz) G.wild=Math.floor(gRnd(G)*13);        /* 癩子：翻底牌後才定 */
   G.phase=G.ask?'open':G.mode==='rob'?'double':'play';
 }
 /* 明牌：地主拿完底牌、出第一張牌之前決定要不要攤牌。攤了，三家都看得到地主的牌，這一局倍數 ×2 */
@@ -97,7 +98,7 @@ function botDouble(G,who){
 }
 
 /* 出牌。ids＝牌的編號陣列（空陣列＝不出）。回傳 {ok, err, mv} */
-function gPlay(G,who,ids){
+function gPlay(G,who,ids,want){                  /* want：癩子有好幾種當法時指定哪一種 */
   if(G.phase!=='play'||who!==G.turn) return {ok:false,err:'還沒輪到'};
   var free=isFree(G), i, mv;
   if(!ids.length){
@@ -105,12 +106,12 @@ function gPlay(G,who,ids){
     mv=PASS;
   } else {
     for(i=0;i<ids.length;i++) if(G.cards[who].indexOf(ids[i])<0) return {ok:false,err:'沒有這張牌'};
-    var ints=classify(ranksOf(ids));
+    var W=G.wild>=0?G.wild:-1, ints=intsOf(ranksOf(ids),W);
     if(!ints.length) return {ok:false,err:'這幾張不是合法牌型'};
-    mv=null;
-    if(free) mv=ints[0];
-    else for(i=0;i<ints.length;i++) if(canBeat(ints[i],G.last)){ mv=ints[i]; break; }
-    if(!mv) return {ok:false,err:whyNot(ranksOf(ids),G.last)};
+    if(!free) ints=ints.filter(function(x){ return canBeat(x,G.last); });
+    if(!ints.length) return {ok:false,err:W>=0?'這樣壓不過 '+mvName(G.last):whyNot(ranksOf(ids),G.last)};
+    mv=ints[0];
+    if(want) for(i=0;i<ints.length;i++) if(ints[i].t===want.t&&ints[i].m===want.m&&ints[i].l===want.l) mv=ints[i];
   }
   G.hist.push({who:who,mv:mv,ids:ids.slice(),free:free});
   if(mv.t){

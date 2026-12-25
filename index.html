@@ -61,6 +61,7 @@ p{margin:6px 0}
 .cd.jk .r{font-size:13px;writing-mode:vertical-rl;letter-spacing:.1em;top:5px;left:4px}
 .cd.sel{transform:translateY(-14px);box-shadow:0 0 0 2px var(--gold),-1px 4px 6px rgba(0,0,0,.4)}
 .cd.bot::after{content:"底";position:absolute;left:6px;bottom:3px;font-size:10px;font-family:var(--body);font-weight:600;color:#8a6a1c}
+.cd.wild{background:#ffe3a3;border-color:#c98a12} .cd.wild::after{content:"癩";position:absolute;left:5px;bottom:3px;font-size:11px;font-family:var(--body);font-weight:700;color:#9a5b00} .cd.sm.wild::after{font-size:9px;left:3px;bottom:1px}
 .cd.sm{--cw:30px;--ch:42px;border-radius:5px}
 .cd.sm .r{font-size:14px;left:3px;top:1px} .cd.sm .s{font-size:11px;left:3px;top:17px}
 .cd.sm.jk .r{font-size:10px;top:3px;left:2px}
@@ -235,20 +236,21 @@ function listOf(c){ var o=[]; for(var i=0;i<15;i++) for(var j=0;j<c[i];j++) o.pu
 function sub(c,mv){ var d=c.slice(); for(var i=0;i<mv.c.length;i++) d[mv.c[i]]--; return d; }
 function rep(r,n){ var o=[]; for(var i=0;i<n;i++) o.push(r); return o; }
 function chainCards(lo,L,k){ var o=[]; for(var i=lo;i<lo+L;i++) for(var j=0;j<k;j++) o.push(i); return o; }
-function mvKey(mv){ return mv.t+':'+mv.c.slice().sort(function(a,b){return a-b;}).join('.'); }
+function mvKey(mv){ return mv.t+':'+mv.c.slice().sort(function(a,b){return a-b;}).join('.')+(mv.v?'|'+mv.m+'.'+mv.l:''); }
 function cardsText(rs){ return rs.slice().sort(function(a,b){return a-b;}).map(function(r){return RN[r];}).join(' '); }
 function codeOf(c){ var s=''; for(var i=0;i<15;i++) for(var j=0;j<c[i];j++) s+=RC[i]; return s; }
 function parseCode(s){ var c=zero15(); for(var i=0;i<s.length;i++){ var k=RC.indexOf(s[i].toUpperCase()); if(k>=0) c[k]++; } return c; }
 
 /* 主體以外的牌（帶的牌） */
 function kickOf(mv){
-  var per = (mv.t===T_41||mv.t===T_42)?4:3, c=cntOf(mv.c), i;
+  var per = (mv.t===T_41||mv.t===T_42)?4:3, c=cntOf(mv.v||mv.c), i;
   if(mv.t===T_T1||mv.t===T_T2||mv.t===T_41||mv.t===T_42) c[mv.m]-=per;
   else if(mv.t===T_PL1||mv.t===T_PL2) for(i=mv.m-mv.l+1;i<=mv.m;i++) c[i]-=3;
   else return [];
   return listOf(c);
 }
-function mvName(mv){
+function mvName(mv){ return mvName0(mv)+(mv.v?subsText(mv):''); }
+function mvName0(mv){
   var t=mv.t, m=mv.m, lo=m-mv.l+1, k;
   switch(t){
     case T_PASS: return '不出';
@@ -264,7 +266,7 @@ function mvName(mv){
     case T_PL2: return '飛機 '+RN[lo]+'–'+RN[m]+' 帶對 '+cardsText(kickOf(mv));
     case T_41: return '四帶二 '+RN[m]+'×4+'+cardsText(kickOf(mv));
     case T_42: return '四帶兩對 '+RN[m]+'×4+'+cardsText(kickOf(mv));
-    case T_B: return '炸彈 '+RN[m]+RN[m]+RN[m]+RN[m];
+    case T_B: return (mv.v?'軟炸 ':mv.s===2?'純癩子炸 ':'炸彈 ')+RN[m]+RN[m]+RN[m]+RN[m];
     case T_R: return '王炸';
   }
   return '?';
@@ -326,7 +328,7 @@ function canBeat(mv,last){
   if(!last||!last.t) return true;
   if(mv.t===T_R) return true;
   if(last.t===T_R) return false;
-  if(mv.t===T_B) return last.t!==T_B||mv.m>last.m;
+  if(mv.t===T_B) return last.t!==T_B||(mv.s||0)*20+mv.m>(last.s||0)*20+last.m;      /* s：癩子玩法的炸彈等級 */
   if(last.t===T_B) return false;
   return mv.t===last.t&&mv.l===last.l&&mv.m>last.m;
 }
@@ -647,6 +649,7 @@ function beatable(mv,U,maxN){
 function lowestRank(c){ for(var i=0;i<15;i++) if(c[i]) return i; return -1; }
 
 function policy(S,me,lvl){
+  if(S.wild>=0) return policyW(S,me,lvl);
   if(lvl===1) return policyNovice(S,me);
   var H=S.h[me], land=S.land, isL=me===land, mate=isL?-1:3-me-land, nx=nextP(me), i;
   var free=!S.last||S.lw===me;
@@ -805,6 +808,161 @@ function botBidRob(c,robbing,lvl,rnd){
 }
 
 'use strict';
+/* ===== 35-wild：癩子玩法 =====
+   癩子 W＝翻底牌後隨機定的一個點數（3–2），四張都能當任何非王的牌；單獨出（整手都是癩子）只算本身。
+   出法 mv：c＝實際的牌、v＝當成的牌（有替代才有）、s＝炸彈等級 2 純癩子／1 硬／0 軟。王炸 > 純癩子 > 硬炸 > 軟炸。
+   模擬時先把每家的癩子換成最省手數的牌（virtualize），之後就用原本的引擎。 */
+function wildTag(mv,rs,v,s){
+  var m=mk(mv.t,mv.m,mv.l,rs); if(v&&v.join()!==rs.join()) m.v=v;
+  if(mv.t===T_B) m.s=s; return m;
+}
+function sortR(a){ return a.slice().sort(function(x,y){ return x-y; }); }
+function classifyW(rs0,W){
+  var rs=sortR(rs0), nat=rs.filter(function(r){ return r!==W; }), k=rs.length-nat.length, out=[], seen={};
+  function add(v){
+    var c=cntOf(v), i; for(i=0;i<13;i++) if(c[i]>4) return;
+    v=sortR(v);
+    classify(v).forEach(function(x){
+      var key=x.t+'.'+x.m+'.'+x.l; if(seen[key]) return; seen[key]=1; out.push(wildTag(x,rs,v,nat.length?(k?0:1):2));
+    });
+  }
+  if(!nat.length||!k){ add(rs); return out; }
+  add(rs);                                             /* 癩子當本身的解讀排最前 */
+  var n0=out.length;
+  (function rec(i,lo,v){ if(i===k){ add(v); return; } for(var r=lo;r<13;r++) rec(i+1,r,v.concat([r])); })(0,0,nat);
+  var rest=out.splice(n0).sort(function(a,b){ return b.m-a.m||a.t-b.t; });
+  return out.concat(rest);
+}
+/* 把「當成的牌」換回手上實際的牌；不夠就回傳 null */
+function toReal(h,W,mv){
+  var used=zero15(), w=h[W], c=[], i, r, nat=0;
+  for(i=0;i<mv.c.length;i++){ r=mv.c[i]; if(r!==W&&used[r]<h[r]){ used[r]++; c.push(r); nat++; } else if(r<13&&w>0){ w--; c.push(W); } else return null; }
+  if(!nat&&mv.c.some(function(x){ return x!==W; })) return null;
+  return wildTag(mv,sortR(c),sortR(mv.c),!nat?2:nat===mv.c.length?1:0);
+}
+var WILD_CACHE=new Map();
+/* 癩子當什麼最省：一張一張試，每步留最好的 beam 種。回傳換好的手牌（最好的在前） */
+function assignW(h,W,beam){
+  var key=beam+'|'+W+'|'+h.join(''), R=WILD_CACHE.get(key); if(R) return R;
+  var c=h.slice(), w=h[W], L, i, r; c[W]=0; L=[c];
+  for(i=0;i<w;i++){
+    var nx=[], seen={};
+    L.forEach(function(x){ for(r=0;r<13;r++) if(x[r]<4){ var y=x.slice(); y[r]++; var k=y.join(''); if(!seen[k]){ seen[k]=1; nx.push(y); } } });
+    nx.sort(function(a,b){ return split(a).cost-split(b).cost; }); L=nx.slice(0,beam);
+  }
+  if(WILD_CACHE.size>20000) WILD_CACHE.clear(); WILD_CACHE.set(key,L); return L;
+}
+function costW(h,W){ return split(assignW(h,W,1)[0]).cost; }
+function virtualize(S){
+  var W=S.wild, p, i; S.wild=-1;
+  for(p=0;p<3;p++) if(S.h[p][W]) S.h[p]=assignW(S.h[p],W,1)[0].slice();      /* 快取的陣列不能給人改 */
+  for(i=0;i<15;i++) S.pl[i]=(i<13?4:1)-S.h[0][i]-S.h[1][i]-S.h[2][i];
+}
+/* 所有能壓過 last 的出法（帶牌只給一種最省的） */
+function genFollowW(h,W,last){
+  var out=[], t=last.t, L=last.l, w=h[W], nat=h.slice(), m, i; nat[W]=0;
+  function build(tt,mm,l,k,kick,pair){
+    var need=[], us=nat.slice(), left=w, v=[], c=[], real=0, r, j;
+    for(r=mm-l+1;r<=mm;r++){ need.push(r); for(j=0;j<k;j++){ v.push(r); if(r!==W&&us[r]>0){ us[r]--; c.push(r); real++; } else { left--; c.push(W); } } }
+    if(left<0) return;
+    if(kick){
+      var kk=null, tries=[], isM=function(x){ return need.indexOf(x)>=0; }, base=us.slice(), ow, y; need.forEach(function(x){ base[x]=k; });
+      tries.push(base);
+      if(left>0){
+        ow=W; if(isM(W)) for(ow=0;ow<13&&isM(ow);) ow++;
+        y=base.slice(); y[ow]=Math.min(4,y[ow]+left); tries.push(y);
+        if(pair) for(var q=0,z=base.slice(),lf=left;q<13&&lf>0;q++) if(!isM(q)&&z[q]%2===1){ z=z.slice(); z[q]++; lf--; tries.push(z); if(lf>=2){ y=z.slice(); y[ow]=Math.min(4,y[ow]+2); tries.push(y); } }
+      }
+      for(j=0;j<tries.length&&!kk;j++) kk=pickKick(tries[j],need,k,kick,pair);
+      if(!kk) return;
+      kk.forEach(function(x){ v.push(x); if(x!==W&&us[x]>0){ us[x]--; c.push(x); real++; } else c.push(W); });
+    }
+    if(!real&&v.some(function(x){ return x!==W; })) return;
+    out.push(wildTag(mk(tt,mm,l,[]),sortR(c),sortR(v),0));
+  }
+  if(t===T_R) return out;
+  if(t===T_S){ for(m=last.m+1;m<15;m++) if(h[m]) out.push(mk(T_S,m,1,[m])); }
+  else if(t!==T_B) for(m=last.m+1;m<(L>1?12:13);m++) switch(t){
+    case T_P: build(t,m,1,2,0); break; case T_T: build(t,m,1,3,0); break;
+    case T_T1: build(t,m,1,3,1,false); break; case T_T2: build(t,m,1,3,1,true); break;
+    case T_ST: build(t,m,L,1,0); break; case T_PS: build(t,m,L,2,0); break; case T_PL: build(t,m,L,3,0); break;
+    case T_PL1: build(t,m,L,3,L,false); break; case T_PL2: build(t,m,L,3,L,true); break;
+    case T_41: build(t,m,1,4,2,false); break; case T_42: build(t,m,1,4,2,true); break;
+  }
+  for(i=0;i<13;i++) if(i!==W&&nat[i]&&nat[i]+w>=4){ var c=rep(i,nat[i]).concat(rep(W,4-nat[i])); out.push(wildTag(mk(T_B,i,1,[]),sortR(c),rep(i,4),nat[i]===4?1:0)); }
+  if(w===4) out.push(wildTag(mk(T_B,W,1,[]),rep(W,4),null,2));
+  if(h[13]&&h[14]) out.push(mk(T_R,14,1,[13,14]));
+  return out.filter(function(x){ return canBeat(x,last); });
+}
+function followsOf(S,h,last){ return S.wild>=0?genFollowW(h,S.wild,last):genFollow(h,last); }
+function intsOf(rs,W){ return W>=0?classifyW(rs,W):classify(rs); }
+function fixW(mv,W){ if(mv.t===T_B&&mv.s===undefined) mv.s=mv.m===W?2:1; return mv; }
+
+/* 規則式打法：換好癩子，用原本的打法，再換回來 */
+function policyW(S,me,lvl){
+  var W=S.wild, h=S.h[me], free=!S.last||S.lw===me, vh=lvl===1?h:assignW(h,W,3)[0].slice(), T=cloneS(S), i, mv, r, best=null;
+  T.wild=-1; T.h=[zero15(),zero15(),zero15()]; T.h[me]=vh; T.pl=S.pl.slice(); for(i=0;i<15;i++) T.pl[i]+=h[i]-vh[i];
+  if(S.n[me]<=8){ var all=classifyW(listOf(h),W); for(i=0;i<all.length;i++) if(free||canBeat(all[i],S.last)) return all[i]; }
+  mv=policy(T,me,lvl);
+  if(mv.t){ r=toReal(h,W,mv); if(r) fixW(r,W); if(r&&(free||canBeat(r,S.last))) return r; }
+  if(free){ i=lowestRank(h); if(i===W) for(var j=i+1;j<13;j++) if(h[j]){ i=j; break; } return mk(T_S,i,1,[i]); }
+  if(lvl===1||(me!==S.land&&S.lw!==S.land)) return PASS;
+  /* 換好的那手壓不過：重新配癩子，便宜或情勢緊急才壓 */
+  var en=me===S.land?Math.min(S.n[nextP(me)],S.n[nextP(nextP(me))]):S.n[S.land], c0=costW(h,W);
+  genFollowW(h,W,S.last).forEach(function(x){ x.d=costW(sub(h,x),W)-c0+(x.t>=T_B?1.2:0); if(!best||x.d<best.d) best=x; });
+  return best&&(best.d<=(en<=2?3:0.8))?best:PASS;
+}
+/* 候選出法（教練與高手電腦） */
+function candW(S,me){
+  var W=S.wild, h=S.h[me], free=!S.last||S.lw===me, out=[], seen={}, i, nb=0, bm=0;
+  function add(m){ if(!m) return; var k=mvKey(m); if(!seen[k]){ seen[k]=1; out.push(m); } }
+  add(policyW(S,me,2));
+  if(free){
+    if(S.n[me]<=12) add(classifyW(listOf(h),W)[0]);
+    assignW(h,W,3).slice(0,3).forEach(function(v){ split(v).combos.forEach(function(m){ if(out.length<14) add(toReal(h,W,m)); }); });
+    for(i=0;i<13;i++) if(h[i]&&i!==W){ add(mk(T_S,i,1,[i])); if(h[i]>=2) add(mk(T_P,i,1,[i,i])); break; }
+  } else {
+    add(PASS); var c0=costW(h,W), c=genFollowW(h,W,S.last);
+    c.forEach(function(x){ x.d=costW(sub(h,x),W)-c0; });
+    c.sort(function(a,b){ return (a.t>=T_B)-(b.t>=T_B)||a.d-b.d||a.m-b.m; }).forEach(function(x){ if(x.t>=T_B){ if(bm++<2) add(x); } else if(nb++<6) add(x); });
+  }
+  return out;
+}
+/* 說明文字 */
+function subsText(mv){
+  if(!mv.v) return '';
+  var a=cntOf(mv.v), b=cntOf(mv.c), o=[], i, j; for(i=0;i<13;i++) for(j=b[i];j<a[i];j++) o.push(RN[i]);
+  return o.length?'（癩子當 '+o.join('、')+'）':'';
+}
+function situationW(S,me){
+  var W=S.wild, h=S.h[me], out=[], sp=split(assignW(h,W,3)[0]), U=zero15(), i, isL=me===S.land;
+  for(i=0;i<15;i++) U[i]=(i<13?4:1)-h[i]-S.pl[i];
+  out.push('癩子是 <b>'+RN[W]+'</b>：你有 '+h[W]+' 張，外面還有 '+U[W]+' 張。');
+  out.push('你的牌最省大約可以拆成 <b>'+sp.n+' 手</b>'+(h[W]?'（癩子換成最合適的牌）':'')+'：'+sp.combos.map(mvName).join('、')+'。');
+  (isL?[nextP(me),nextP(nextP(me))]:[S.land]).forEach(function(e){ if(S.n[e]<=2) out.push('<b class="warnc">'+seatName(e,S.land)+'只剩 '+S.n[e]+' 張</b>。'); });
+  if(!isL&&S.n[3-me-S.land]<=2) out.push('<b class="goodc">隊友只剩 '+S.n[3-me-S.land]+' 張</b>：想辦法送他走。');
+  if(U[W]) out.push('外面還有癩子，任何三張都可能變成軟炸，一般牌型很難說一定沒人壓得住。');
+  if(U[13]&&U[14]) out.push('兩張王都在外面，可能有王炸。');
+  return out;
+}
+function reasonW(S,me,mv){
+  var W=S.wild, h=S.h[me], out=[], isL=me===S.land, a, k;
+  if(!mv.t){
+    if(!isL&&S.lw===3-me-S.land) out.push('這一手是隊友出的，讓他繼續控場。');
+    else out.push(genFollowW(h,W,S.last).length?'壓得過，但要用掉癩子、大牌或拆散牌型，留著比較好。':'你沒有牌壓得過。');
+    return out;
+  }
+  if(mv.c.length===S.n[me]) return ['一手出完，直接贏。'];
+  a=split(assignW(sub(h,mv),W,3)[0]); k=mv.c.filter(function(r){ return r===W; }).length;
+  if(mv.t===T_B) out.push(mv.s===2?'純癩子炸彈，只有王炸壓得過。':mv.s===1?'硬炸，壓得過所有軟炸。':'軟炸：硬炸、純癩子炸和更大的軟炸都壓得過它。');
+  if(mv.t>=T_B) out.push('用炸彈搶出牌權，倍數 ×2。');
+  if(k&&mv.t<T_B) out.push(mv.v?'用 '+k+' 張癩子把牌型補齊，一次多出掉幾張落單的牌。':'癩子在這一手當本身用。');
+  if(!k&&h[W]) out.push('這一手不用癩子，把 '+h[W]+' 張癩子留給後面補牌型或湊炸彈。');
+  out.push('出完之後大約還剩 '+a.n+' 手。');
+  return out;
+}
+
+'use strict';
 /* ===== 40-sim：把看不到的牌隨機分給另外兩家，照規則式打法打完，統計勝率 ===== */
 function mulberry(a){
   a=a>>>0;
@@ -821,7 +979,7 @@ function shuffleArr(a,rng){
 }
 function cloneS(S){
   return {h:[S.h[0].slice(),S.h[1].slice(),S.h[2].slice()],n:S.n.slice(),land:S.land,turn:S.turn,
-          last:S.last,lw:S.lw,pl:S.pl.slice(),bombs:S.bombs,np:S.np.slice()};
+          last:S.last,lw:S.lw,pl:S.pl.slice(),bombs:S.bombs,np:S.np.slice(),wild:S.wild};
 }
 function applyMove(S,who,mv){
   if(mv.t){
@@ -834,6 +992,7 @@ function applyMove(S,who,mv){
 }
 /* 打到結束；回傳贏家座位 */
 function rollout(S,lv){
+  if(S.wild>=0) virtualize(S);
   var who, mv, g=0;
   while(g++<400){
     who=S.turn;
@@ -846,6 +1005,7 @@ function rollout(S,lv){
 }
 /* 明牌時只有一種牌局，照規則打只會得到「必贏」或「必輸」；讓每個人偶爾（10%）換一手，看哪個出法最穩 */
 function rolloutEps(S,rng){
+  if(S.wild>=0) virtualize(S);
   var who, mv, g=0, f, c, fr;
   while(g++<400){
     who=S.turn; fr=!S.last||S.lw===who; mv=policy(S,who,2);
@@ -981,7 +1141,7 @@ Evaluator.prototype.step=function(ms){
     for(i=0;i<this.cands.length;i++){
       mv=this.cands[i];
       S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:K.n.slice(),land:K.land,turn:me,
-         last:this.base.last,lw:this.base.lw,pl:K.pl.slice(),bombs:this.base.bombs,np:this.base.np.slice()};
+         last:this.base.last,lw:this.base.lw,pl:K.pl.slice(),bombs:this.base.bombs,np:this.base.np.slice(),wild:K.wild};
       applyMove(S,me,mv);
       wnr=S.n[me]===0?me:K.open?rolloutEps(S,this.rng):rollout(S,null);
       win=sideWin(S,wnr,me);
@@ -1031,12 +1191,12 @@ BidEvaluator.prototype.step=function(ms){
       if((!la||(ea>=la[0]&&ea<=la[1]))&&(!lb||(eb>=lb[0]&&eb<=lb[1]))) break;
     }
     /* 我當地主 */
-    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:me,turn:me,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0]};
+    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:me,turn:me,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0],wild:this.lz?Math.floor(this.rng()*13):-1};
     for(i=0;i<15;i++) S.h[me][i]+=bot[i]; S.n[me]=20;
     w=rollout(S,null); if(w===me) this.wL++; this.ptL+=(w===me?1:-1)*outcomeMult(S,w);
     /* 牌比較好的那個對手當地主 */
     L=this.other>=0?this.other:bidEst(hs[a])>=bidEst(hs[b])?a:b;
-    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:L,turn:L,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0]};
+    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:L,turn:L,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0],wild:this.lz?Math.floor(this.rng()*13):-1};
     for(i=0;i<15;i++) S.h[L][i]+=bot[i]; S.n[L]=20;
     w=rollout(S,null); if(w!==L) this.wF++; this.ptF+=(w!==L?1:-1)*outcomeMult(S,w);
     this.k++;
@@ -1106,7 +1266,7 @@ function sortIds(ids){ return ids.sort(function(a,b){ return cardRank(b)-cardRan
 function ranksOf(ids){ return ids.map(cardRank); }
 
 function newGame(o){
-  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first,ask:!!o.ask,open:0};
+  var G={seed:(o.seed>>>0)||1,mode:o.mode||'score',ns:!!o.ns,lv:o.lv||[0,2,2],redeals:0,rc:0,first:o.first,ask:!!o.ask,open:0,lz:!!o.lz,wild:-1};
   dealGame(G);
   return G;
 }
@@ -1142,7 +1302,7 @@ function dealGame(G){
 function simS(G){
   return {h:[cntOf(ranksOf(G.cards[0])),cntOf(ranksOf(G.cards[1])),cntOf(ranksOf(G.cards[2]))],
           n:[G.cards[0].length,G.cards[1].length,G.cards[2].length],
-          land:G.land,turn:G.turn,last:G.last,lw:G.lw,pl:G.pl.slice(),bombs:G.bombs,np:G.np.slice()};
+          land:G.land,turn:G.turn,last:G.last,lw:G.lw,pl:G.pl.slice(),bombs:G.bombs,np:G.np.slice(),wild:G.wild>=0?G.wild:-1};
 }
 function isFree(G){ return !G.last||G.lw===G.turn; }
 
@@ -1151,6 +1311,7 @@ function setLandlord(G,who){
   G.cards[who]=sortIds(G.cards[who].concat(G.bottom));
   G.botLeft=cntOf(ranksOf(G.bottom));
   G.turn=who;
+  if(G.lz) G.wild=Math.floor(gRnd(G)*13);        /* 癩子：翻底牌後才定 */
   G.phase=G.ask?'open':G.mode==='rob'?'double':'play';
 }
 /* 明牌：地主拿完底牌、出第一張牌之前決定要不要攤牌。攤了，三家都看得到地主的牌，這一局倍數 ×2 */
@@ -1195,7 +1356,7 @@ function botDouble(G,who){
 }
 
 /* 出牌。ids＝牌的編號陣列（空陣列＝不出）。回傳 {ok, err, mv} */
-function gPlay(G,who,ids){
+function gPlay(G,who,ids,want){                  /* want：癩子有好幾種當法時指定哪一種 */
   if(G.phase!=='play'||who!==G.turn) return {ok:false,err:'還沒輪到'};
   var free=isFree(G), i, mv;
   if(!ids.length){
@@ -1203,12 +1364,12 @@ function gPlay(G,who,ids){
     mv=PASS;
   } else {
     for(i=0;i<ids.length;i++) if(G.cards[who].indexOf(ids[i])<0) return {ok:false,err:'沒有這張牌'};
-    var ints=classify(ranksOf(ids));
+    var W=G.wild>=0?G.wild:-1, ints=intsOf(ranksOf(ids),W);
     if(!ints.length) return {ok:false,err:'這幾張不是合法牌型'};
-    mv=null;
-    if(free) mv=ints[0];
-    else for(i=0;i<ints.length;i++) if(canBeat(ints[i],G.last)){ mv=ints[i]; break; }
-    if(!mv) return {ok:false,err:whyNot(ranksOf(ids),G.last)};
+    if(!free) ints=ints.filter(function(x){ return canBeat(x,G.last); });
+    if(!ints.length) return {ok:false,err:W>=0?'這樣壓不過 '+mvName(G.last):whyNot(ranksOf(ids),G.last)};
+    mv=ints[0];
+    if(want) for(i=0;i<ints.length;i++) if(ints[i].t===want.t&&ints[i].m===want.m&&ints[i].l===want.l) mv=ints[i];
   }
   G.hist.push({who:who,mv:mv,ids:ids.slice(),free:free});
   if(mv.t){
@@ -1381,6 +1542,7 @@ function netLoad(cb,cacheOnly){
 var CAND_ALT=4;   /* 領出時另外加幾種「別的拆法」 */
 /* 候選出法：第一個一定是規則式打法選的那一手 */
 function candMoves(S,me){
+  if(S.wild>=0) return candW(S,me);
   var H=S.h[me], free=!S.last||S.lw===me, out=[], seen={}, i, mv;
   function add(m){ var k=mvKey(m); if(!seen[k]){ seen[k]=1; out.push(m); } }
   add(policy(S,me,2));
@@ -1417,9 +1579,9 @@ function candMoves(S,me){
   return out;
 }
 function knownOf(S,me,botLeft,hist,lvm,open){
-  var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null};
+  var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null,wild:S.wild>=0?S.wild:-1};
   if(open&&me!==S.land){ K.open=S.h[S.land].slice(); return K; }     /* 明牌：地主的牌看得到，剩下的就是隊友的 */
-  if(hist&&hist.length) K.obs=buildObs(hist,S.land,me);
+  if(hist&&hist.length&&K.wild<0) K.obs=buildObs(hist,S.land,me);
   return K;
 }
 function baseOf(S){ return {last:S.last,lw:S.lw,bombs:S.bombs,np:S.np.slice()}; }
@@ -1448,6 +1610,7 @@ function topSingle(U){ for(var i=14;i>=0;i--) if(U[i]) return i; return -1; }
 
 /* 這一手牌的局勢重點（幾句話） */
 function situation(S,me,botLeft){
+  if(S.wild>=0) return situationW(S,me);
   var out=[], land=S.land, isL=me===land, U=unseenOf(S,me), a=nextP(me), b=nextP(a), i;
   var sp=split(S.h[me]);
   out.push('你的牌最省可以拆成 <b>'+sp.n+' 手</b>：'+sp.combos.map(mvName).join('、')+'。');
@@ -1478,6 +1641,7 @@ function situation(S,me,botLeft){
 
 /* 為什麼建議這一手（規則面的理由） */
 function reasonFor(S,me,mv){
+  if(S.wild>=0) return reasonW(S,me,mv);
   var out=[], land=S.land, isL=me===land, mate=isL?-1:3-me-land, nx=nextP(me), U=unseenOf(S,me);
   var free=!S.last||S.lw===me;
   var enMax=isL?Math.max(S.n[nx],S.n[nextP(nx)]):S.n[land];
@@ -1823,7 +1987,7 @@ function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} 
 function pct(x){ return Math.round(x*100)+'%'; }
 function esc(s){ return String(s).replace(/[&<>]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); }
 
-var SET=load('dizhu-set-1',{mode:'score',ns:false,lv:2,speed:2,coach:'champ',peek:false,counter:true,autopass:true,auto:false,snd:2,open:false});
+var SET=load('dizhu-set-1',{mode:'score',ns:false,lv:2,speed:2,coach:'champ',peek:false,counter:true,autopass:true,auto:false,snd:2,open:false,lz:false});
 if([1,2,3,4].indexOf(SET.lv)<0) SET.lv=2; if([1,2,3,4].indexOf(SET.speed)<0) SET.speed=2; if([0,1,2].indexOf(SET.snd)<0) SET.snd=2; if(['master','champ','solid','off'].indexOf(SET.coach)<0) SET.coach='champ'; if(SET.mode!=='rob') SET.mode='score';
 var ST=load('dizhu-stats-1',{hands:0,win:0,landN:0,landW:0,farmN:0,farmW:0,score:0,bombs:0,spring:0,streak:0,best:0,ok:0,warn:0,bad:0,bidOk:0,bidN:0});
 var G=null, UI={sel:{},hints:null,hintI:-1,timer:0,ctimer:0,coach:null,dec:[],open:{},cant:false,view:'game'};
@@ -1963,7 +2127,7 @@ function startHand(seed,exam,daily){
   clearTimeout(UI.timer); stopCoach();
   if(!exam&&G&&G.exam&&G.phase!=='over'){ LP.exHand={G:G,dec:UI.dec}; save('dizhu-learn-1',LP); }
   if(!daily&&G&&G.daily&&!G.replay&&G.phase!=='over'){ LP.dayHand={G:G,dec:UI.dec}; save('dizhu-learn-1',LP); }
-  G=newGame({seed:seed||((Date.now()^(Math.random()*1e9))>>>0),mode:exam||daily?'score':SET.mode,ns:!exam&&!daily&&SET.ns,lv:exam||daily?[0,3,3]:[0,SET.lv,SET.lv],first:exam?null:daily?seed%3:ST.hands%3,ask:!exam&&!daily&&SET.open});
+  G=newGame({seed:seed||((Date.now()^(Math.random()*1e9))>>>0),mode:exam||daily?'score':SET.mode,ns:!exam&&!daily&&SET.ns,lv:exam||daily?[0,3,3]:[0,SET.lv,SET.lv],first:exam?null:daily?seed%3:ST.hands%3,ask:!exam&&!daily&&SET.open,lz:!exam&&!daily&&SET.lz});
   if(daily) G.daily=daily;
   if(NETL.state!=='err') needNet();
   if(exam){ G.exam=1; G.exn0=LP.ex.n; }
@@ -2004,6 +2168,7 @@ function advance(){
     [1,2].forEach(function(w){ if(!G.dblDone[w]) gDouble(G,w,botDouble(G,w)); });
   }
   if(G.phase==='over'){ onOver(); render(); armCtrl(); persist(); return; }
+  if(G.wild>=0&&!G.wshown){ G.wshown=1; banner('癩子 '+RN[G.wild]); say('癩子是'+RN[G.wild]); }
   persist();                            /* 每一步都存：重新整理不能悔棋，也不會掉進度 */
   if(G.phase==='open'){
     if(G.land===0){ startOpenCoach(); render(); armCtrl(); scheduleAuto(); }
@@ -2074,16 +2239,16 @@ function needNet(cacheOnly){
   },cacheOnly);
   netProgress();
 }
-function masterOn(){ return SET.coach==='master'&&netReady()&&!G.exam&&!(G.open&&G.land!==0); }   /* 大師沒學過「看得到地主的牌」，明牌局當農民時用模擬 */
+function masterOn(){ return SET.coach==='master'&&netReady()&&!G.exam&&!(G.open&&G.land!==0)&&!(G.wild>=0); }   /* 大師沒學過「看得到地主的牌」，明牌局當農民時用模擬 */
 function netFor(who,S){ return netPlay(G.land,who,S.h[who],G.hist,isFree(G)?null:G.last); }
 function botPlay(){
   var w=G.turn, S=simS(G), mv;
   if(G.open&&w!==G.land&&G.lv[w]>=2) mv=mcChoose(S,w,null,90,G.seed+G.hist.length*131+w,null,null,1);      /* 看得到地主的牌 */
-  else if(G.lv[w]===4&&netReady()){ var o=netFor(w,S); mv=o.moves[o.best]; }
+  else if(G.lv[w]===4&&netReady()&&!(G.wild>=0)){ var o=netFor(w,S); mv=o.moves[o.best]; }
   else if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm); }
   else mv=policy(S,w,G.lv[w]);
   if(!mv.t&&isFree(G)){ var lo=lowestRank(S.h[w]); mv=mk(T_S,lo,1,[lo]); }
-  gPlay(G,w,idsForMove(G,w,mv)); fxPlay(w,mv);
+  var pr=gPlay(G,w,idsForMove(G,w,mv),mv); fxPlay(w,pr.mv||mv);
   advance();
 }
 
@@ -2092,11 +2257,12 @@ function stopCoach(){ clearTimeout(UI.ctimer); }
 function startBidCoach(){
   var hand=cntOf(ranksOf(G.cards[0]));
   UI.coach={kind:'bid',hand:hand,ev:new BidEvaluator(hand,0,260,G.seed+3,bidLimits(G.bid.log,G.mode,0,G.lv),G.mode==='score'?G.bid.who:G.bid.cand),done:false,t0:Date.now(),f:bidFeatures(hand)};
+  UI.coach.ev.lz=G.lz;
   UI.ctimer=setTimeout(coachTick,30);
 }
 function humanTurn(){
   var S=simS(G), free=isFree(G);
-  UI.cant=!free&&!genFollow(S.h[0],G.last).length;
+  UI.cant=!free&&!followsOf(S,S.h[0],G.last).length;
   if(masterOn()&&!UI.cant){
     var o=netFor(0,S), M={kind:'play',S:S,cands:o.moves,ev:o.moves.length>1?new NetEval(o,G.land===0):null,done:true,pick:o.best,t0:Date.now(),sit:situation(S,0,G.land===0?null:G.botLeft)};
     if(M.ev&&G.hist.length){                       /* 讀牌照舊在背景算，算好才補上 */
@@ -2152,7 +2318,7 @@ function coachDo(){
   if(C.kind==='dbl'){ humanDouble(C.v); return; }
   if(G.turn!==0) return;
   if(C.kind==='bid'){ humanBid(bidPlan(C).v); return; }
-  humanPlay(idsForMove(G,0,coachPickMove()));
+  humanPlay(idsForMove(G,0,coachPickMove()),coachPickMove());
 }
 
 /* ---------- 你的動作 ---------- */
@@ -2172,10 +2338,10 @@ function bidLabel(v){
   if(G.mode==='score') return v?'叫 '+v+' 分':'不叫';
   return G.bid.stage==='call'?(v?'叫地主':'不叫'):(v?'搶地主':'不搶');
 }
-function humanPlay(ids){
+function humanPlay(ids,want){
   if(G.phase!=='play'||G.turn!==0) return;
   var C=UI.coach, n0=G.hist.length;
-  var r=gPlay(G,0,ids);
+  var r=gPlay(G,0,ids,want);
   if(!r.ok){ toast(r.err); return; }
   UI.sel={};
   if(C&&C.kind==='play'&&C.ev) recordPlay(C,r.mv,n0);
@@ -2254,14 +2420,14 @@ function pileHTML(i){
   for(k=G.hist.length-1;k>=ts;k--) if(G.hist[k].who===i){
     e=G.hist[k];
     if(!e.mv.t) return '<span class="say">不出</span>';
-    return '<span class="row sm'+(UI.anim===G.hist.length&&k===G.hist.length-1?' fly f'+i:'')+'">'+sortIds(e.ids.slice()).reverse().map(function(id){ return cardHTML(id,'sm'); }).join('')+'</span>';
+    return '<span class="row sm'+(UI.anim===G.hist.length&&k===G.hist.length-1?' fly f'+i:'')+'">'+sortIds(e.ids.slice()).reverse().map(function(id){ return cardHTML(id,'sm'+(G.wild>=0&&cardRank(id)===G.wild?' wild':'')); }).join('')+'</span>';
   }
   return '';
 }
 function seatHTML(i){
   var land=G.land, turn=G.phase!=='over'&&G.turn===i&&(G.phase!=='double');
   var role=land<0?'':'<span class="role'+(i===land?' land':'')+'">'+(i===land?'地主':'農民')+'</span>';
-  var h='<div class="seat'+(turn?' turn':'')+(G.phase==='play'&&G.cards[i].length<=2?' low':'')+'"><div class="who">'+role+'<span>'+(i===1?'下家':'上家')+'<i class="lvl">・'+LVS[G.lv[i]]+'</i></span><span class="cnt"><b class="num">'+G.cards[i].length+'</b> 張</span></div>';
+  var h='<div class="seat'+(turn?' turn':'')+(G.phase==='play'&&G.cards[i].length<=2?' low':'')+'"><div class="who">'+role+'<span>'+(i===1?'下家':'上家')+'<i class="lvl">・'+LVS[G.wild>=0?Math.min(3,G.lv[i]):G.lv[i]]+'</i></span><span class="cnt"><b class="num">'+G.cards[i].length+'</b> 張</span></div>';
   h+='<div class="pile">'+pileHTML(i)+'</div>';
   var shown=G.open&&i===G.land;
   if(((SET.peek&&!G.exam)||shown||G.phase==='over')&&G.cards[i].length) h+='<div class="peek">'+(G.phase==='over'?'剩下：':shown?'<b class="warnc">明牌：</b>':'偷看：')+ranksOf(G.cards[i]).map(function(r){ return RN[r]; }).join(' ')+'</div>';
@@ -2285,10 +2451,11 @@ function renderTable(){
     h+='<span class="chip">'+(G.mode==='score'?'叫 <b>'+G.bid.hi+'</b> 分':'搶 <b>×'+Math.pow(2,G.bid.robs)+'</b>')+'</span>';
     if(G.bombs) h+='<span class="chip">炸彈 <b>×'+Math.pow(2,G.bombs)+'</b></span>';
     if(G.dbl[0]||G.dbl[1]||G.dbl[2]) h+='<span class="chip">加倍：'+[0,1,2].filter(function(i){ return G.dbl[i]; }).map(function(i){ return ['你','下家','上家'][i]; }).join('、')+'</span>';
+    if(G.wild>=0) h+='<span class="chip">癩子 <b>'+RN[G.wild]+'</b></span>';
     if(G.open) h+='<span class="chip">明牌 <b>×2</b></span>';
     if(G.daily) h+='<span class="chip"><b>每日一局</b></span>';
     if(G.replay) h+='<span class="chip"><b>重打</b></span>';
-  } else h+='<span class="chip">'+(G.mode==='score'?'叫分制':'搶地主制')+(G.ns?'・不洗牌':'')+'</span>';
+  } else h+='<span class="chip">'+(G.mode==='score'?'叫分制':'搶地主制')+(G.ns?'・不洗牌':'')+(G.lz?'・癩子':'')+'</span>';
   h+='</span><span id="status">'+statusText()+'</span></div>';
   h+='<div id="mypile">'+(land>=0?'<span class="role'+(land===0?' land':'')+'">你是'+(land===0?'地主':'農民')+'</span>':'')+pileHTML(0)+'</div>';
   $('table').innerHTML=h; UI.anim=-1;
@@ -2305,15 +2472,16 @@ function renderCounter(){
   el.innerHTML=h+'<p>別人手上還有幾張（紅字＝四張都在外面，可能有炸彈）</p>';
 }
 function renderHand(){
-  var ids=G.cards[0], n=ids.length, el=$('hand'), W=Math.min(el.clientWidth||340,736), cw=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw'))||46;
+  var ids=G.cards[0], n=ids.length, isW=function(id){ return G.wild>=0&&cardRank(id)===G.wild; }, el=$('hand'), W=Math.min(el.clientWidth||340,736), cw=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw'))||46;
   if(!n){ el.innerHTML=''; return; }
+  if(G.wild>=0) ids=ids.filter(isW).concat(ids.filter(function(x){ return !isW(x); }));      /* 癩子排最前 */
   var rows=[ids], step=(W-cw)/Math.max(1,n-1);
   if(step<25&&n>8){ var half=Math.ceil(n/2); rows=[ids.slice(0,half),ids.slice(half)]; }
   var bot=(G.land===0&&G.botLeft)?G.bottom:[];
   el.innerHTML=rows.map(function(r){
     var st=Math.min(40,(W-cw)/Math.max(1,r.length-1));
     return '<div class="row" style="--ov:'+(st-cw).toFixed(1)+'px">'+r.map(function(id){
-      return cardHTML(id,(UI.sel[id]?'sel':'')+(bot.indexOf(id)>=0?' bot':''),'button').replace(' data-id',' aria-pressed="'+(UI.sel[id]?'true':'false')+'" data-id');
+      return cardHTML(id,(UI.sel[id]?'sel':'')+(isW(id)?' wild':bot.indexOf(id)>=0?' bot':''),'button').replace(' data-id',' aria-pressed="'+(UI.sel[id]?'true':'false')+'" data-id');
     }).join('')+'</div>';
   }).join('');
 }
@@ -2321,7 +2489,13 @@ function selIds(){ return G.cards[0].filter(function(id){ return UI.sel[id]; });
 function selState(){
   var ids=selIds();
   if(!ids.length) return {ids:ids,ok:false,msg:''};
-  var rs=ranksOf(ids), ints=classify(rs), free=isFree(G), i;
+  var rs=ranksOf(ids), ints, free=isFree(G), i;
+  if(G.wild>=0){
+    ints=classifyW(rs,G.wild); if(!ints.length) return {ids:ids,ok:false,msg:'這幾張不是合法牌型'};
+    if(!free) ints=ints.filter(function(x){ return canBeat(x,G.last); });
+    return ints.length?{ids:ids,ok:true,mv:ints[0],opts:ints}:{ids:ids,ok:false,msg:'這樣壓不過 '+mvName(G.last)};
+  }
+  ints=classify(rs);
   if(!ints.length) return {ids:ids,ok:false,msg:'這幾張不是合法牌型'};
   if(free) return {ids:ids,ok:true,mv:ints[0]};
   for(i=0;i<ints.length;i++) if(canBeat(ints[i],G.last)) return {ids:ids,ok:true,mv:ints[i]};
@@ -2361,7 +2535,8 @@ function renderCtrl(){
   } else if(G.phase==='play'&&me){
     var s=selState(), free=isFree(G);
     h+='<button class="btn" id="bPass"'+(free?' disabled':'')+'>不出</button><button class="btn" id="bHint"'+(UI.cant||G.exam?' disabled':'')+'>提示</button>'+
-       '<button class="btn pri" id="bPlay"'+(s.ok?'':' disabled')+'>'+(s.ok?'出 '+esc(mvName(s.mv)):'出牌')+'</button>';
+       (s.opts&&s.opts.length>1?'':'<button class="btn pri" id="bPlay"'+(s.ok?'':' disabled')+'>'+(s.ok?'出 '+esc(mvName(s.mv)):'出牌')+'</button>');
+    if(s.opts&&s.opts.length>1) h+='<div class="mute" style="flex:1 1 100%;font-size:13px">癩子有 '+s.opts.length+' 種當法，選一種：</div>'+s.opts.slice(0,8).map(function(o,k){ return '<button class="btn pri" style="flex:1 1 45%" data-as="'+k+'">'+esc(mvName(o))+'</button>'; }).join('');
     if(s.msg) h+='<div class="warnc" style="flex:1 1 100%;font-size:13px">'+s.msg+'</div>';
     else if(UI.cant) h+='<div class="mute" style="flex:1 1 100%;font-size:13px">沒有牌壓得過'+(SET.autopass?'，自動不出':'')+'。</div>';
   } else h+='<div id="wait">'+statusText()+'</div>';
@@ -2380,6 +2555,7 @@ function optsTable(opts,mineName,pickName){
   return h+'</table></div>';
 }
 function deepHTML(S,k){
+  if(S.wild>=0) return '<p>把還沒出現的牌隨機分給另外兩家'+(G.open&&S.land!==0?'（地主攤了牌，所以是確定的）':'')+'，每個出法各打 '+k+' 局。模擬時每家先把癩子換成最省手數的牌，之後照規則式打法出完。</p><p class="mute">限制：實戰中癩子可以臨時改當別的牌，模擬沒有這個彈性，也沒有讀牌，所以比一般玩法粗略。</p>';
   if(G.open&&S.land!==0) return '<p>地主攤了牌，剩下的就是隊友的牌，所以三家的牌都確定了。每個出法打 '+k+' 局，之後大家照規則式打法出牌，但每一手有 10% 會換成別的出法，看哪個出法最穩。你這一邊贏的比例就是勝率。</p>';
   var nU=S.n[1]+S.n[2], se=Math.round(100*0.5/Math.sqrt(Math.max(1,k)));
   return '<p>把還沒出現的 '+nU+' 張牌，照兩家的張數（'+S.n[1]+' 張、'+S.n[2]+' 張）隨機分下去'+(S.land!==0?'；地主還沒出的底牌固定放在地主手上':'')+'。一種分法叫一個世界。有出牌紀錄之後會先讀牌：跟對手之前的打法對不上的世界少用。</p>'+
@@ -2588,6 +2764,7 @@ function bindGame(){
   $('v-game').addEventListener('click',function(e){
     var b=e.target.closest('button'); if(!b) return;
     if(b.dataset.bid!==undefined){ humanBid(+b.dataset.bid); return; }
+    if(b.dataset.as!==undefined){ var q=selState(); if(q.ok) humanPlay(q.ids,q.opts[+b.dataset.as]); return; }
     if(b.dataset.open!==undefined){ humanOpen(+b.dataset.open); return; }
     if(b.dataset.dbl!==undefined){ humanDouble(+b.dataset.dbl); return; }
     if(b.dataset.tog){
@@ -2624,7 +2801,8 @@ function doHint(){
   if(G.exam) return;
   if(!UI.hints){
     var S=simS(G), H=S.h[0];
-    if(isFree(G)){
+    if(G.wild>=0){ UI.hints=candW(S,0).filter(function(m){ return m.t; }); if(!isFree(G)&&!UI.hints.length) UI.hints=genFollowW(H,G.wild,G.last); }
+    else if(isFree(G)){
       UI.hints=split(H).combos.slice().sort(function(a,b){ return (a.t>=T_B)-(b.t>=T_B)||leadScore(a)-leadScore(b); });
     } else {
       var base=split(H).cost;
@@ -2880,6 +3058,7 @@ function renderSet(){
   $('v-set').innerHTML='<h2>設定</h2>'+
     row('玩法','下一局生效。叫分制：1–3 分；搶地主制：每搶一次 ×2，另可加倍。',segH('mode',[['score','叫分制'],['rob','搶地主制']]))+
     row('不洗牌','牌只切不洗、一疊一疊發，炸彈和長順變多。下一局生效。',segH('ns',oo))+
+    row('癩子','翻底牌後隨機定一個點數，那四張可以當任何非王的牌。大小：王炸、純癩子炸、硬炸、軟炸，都是 ×2。大師沒學過，會改用模擬。下一局生效。',segH('lz',oo))+
     row('明牌','地主出第一張牌前可以攤牌：這一局 ×2，但農民看得到牌。普通以上的電腦農民會利用這個資訊。下一局生效。',segH('open',oo))+
     row('對手等級','新手不拆牌不配合；普通照規則式打法；高手每一步用模擬選牌；大師是公開的強 AI（DouZero）。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手'],[4,'大師']]))+
     '<p class="mute netp" style="font-size:12px">'+netText()+'</p>'+
@@ -2891,7 +3070,7 @@ function renderSet(){
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 0.8。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 0.9。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;

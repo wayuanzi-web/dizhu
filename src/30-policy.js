@@ -35,6 +35,7 @@ function beatable(mv,U,maxN){
 function lowestRank(c){ for(var i=0;i<15;i++) if(c[i]) return i; return -1; }
 
 function policy(S,me,lvl){
+  if(S.wild>=0) return policyW(S,me,lvl);
   if(lvl===1) return policyNovice(S,me);
   var H=S.h[me], land=S.land, isL=me===land, mate=isL?-1:3-me-land, nx=nextP(me), i;
   var free=!S.last||S.lw===me;

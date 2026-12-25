@@ -8,3 +8,4 @@
 - 存檔鍵：`dizhu-set-1`、`dizhu-stats-1`、`dizhu-learn-1`、`dizhu-hand-1`；改格式要能讀舊存檔。
 - 大師（DouZero-WP）：`src/55-net.js`（編碼＋推論）、`model/*.bin`（12 位元權重，`tools/export_model.py` 產生，Apache-2.0，授權在 `model/`）。改編碼要過 `test/t10.js`；勝率校正表 `NET_CAL` 用 `test/netcal.js` 檢查。
 - 實力比較：`node test/arena.js 地主 農民 種子 秒數`（novice policy high champ net），同樣的種子是同樣的牌。
+- 癩子（`src/35-wild.js`）：出法多 `v`（當成的牌）、`s`（炸彈等級）；沒有 `S.wild` 時行為不變。改出牌產生要過 `test/t11.js`（對照暴力列舉），強度用 `test/wildst.js`。癩子局不用大師、不讀牌。
