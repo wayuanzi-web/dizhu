@@ -16,20 +16,21 @@ function listOf(c){ var o=[]; for(var i=0;i<15;i++) for(var j=0;j<c[i];j++) o.pu
 function sub(c,mv){ var d=c.slice(); for(var i=0;i<mv.c.length;i++) d[mv.c[i]]--; return d; }
 function rep(r,n){ var o=[]; for(var i=0;i<n;i++) o.push(r); return o; }
 function chainCards(lo,L,k){ var o=[]; for(var i=lo;i<lo+L;i++) for(var j=0;j<k;j++) o.push(i); return o; }
-function mvKey(mv){ return mv.t+':'+mv.c.slice().sort(function(a,b){return a-b;}).join('.'); }
+function mvKey(mv){ return mv.t+':'+mv.c.slice().sort(function(a,b){return a-b;}).join('.')+(mv.v?'|'+mv.m+'.'+mv.l:''); }
 function cardsText(rs){ return rs.slice().sort(function(a,b){return a-b;}).map(function(r){return RN[r];}).join(' '); }
 function codeOf(c){ var s=''; for(var i=0;i<15;i++) for(var j=0;j<c[i];j++) s+=RC[i]; return s; }
 function parseCode(s){ var c=zero15(); for(var i=0;i<s.length;i++){ var k=RC.indexOf(s[i].toUpperCase()); if(k>=0) c[k]++; } return c; }
 
 /* 主體以外的牌（帶的牌） */
 function kickOf(mv){
-  var per = (mv.t===T_41||mv.t===T_42)?4:3, c=cntOf(mv.c), i;
+  var per = (mv.t===T_41||mv.t===T_42)?4:3, c=cntOf(mv.v||mv.c), i;
   if(mv.t===T_T1||mv.t===T_T2||mv.t===T_41||mv.t===T_42) c[mv.m]-=per;
   else if(mv.t===T_PL1||mv.t===T_PL2) for(i=mv.m-mv.l+1;i<=mv.m;i++) c[i]-=3;
   else return [];
   return listOf(c);
 }
-function mvName(mv){
+function mvName(mv){ return mvName0(mv)+(mv.v?subsText(mv):''); }
+function mvName0(mv){
   var t=mv.t, m=mv.m, lo=m-mv.l+1, k;
   switch(t){
     case T_PASS: return '不出';
@@ -45,7 +46,7 @@ function mvName(mv){
     case T_PL2: return '飛機 '+RN[lo]+'–'+RN[m]+' 帶對 '+cardsText(kickOf(mv));
     case T_41: return '四帶二 '+RN[m]+'×4+'+cardsText(kickOf(mv));
     case T_42: return '四帶兩對 '+RN[m]+'×4+'+cardsText(kickOf(mv));
-    case T_B: return '炸彈 '+RN[m]+RN[m]+RN[m]+RN[m];
+    case T_B: return (mv.v?'軟炸 ':mv.s===2?'純癩子炸 ':'炸彈 ')+RN[m]+RN[m]+RN[m]+RN[m];
     case T_R: return '王炸';
   }
   return '?';
@@ -107,7 +108,7 @@ function canBeat(mv,last){
   if(!last||!last.t) return true;
   if(mv.t===T_R) return true;
   if(last.t===T_R) return false;
-  if(mv.t===T_B) return last.t!==T_B||mv.m>last.m;
+  if(mv.t===T_B) return last.t!==T_B||(mv.s||0)*20+mv.m>(last.s||0)*20+last.m;      /* s：癩子玩法的炸彈等級 */
   if(last.t===T_B) return false;
   return mv.t===last.t&&mv.l===last.l&&mv.m>last.m;
 }

@@ -1,5 +1,5 @@
 /* 有網路就拿最新版，沒網路用上次的；只清自己（dizhu- 開頭）的舊快取 */
-var C='dizhu-34dffcb7c0', F=['./','manifest.webmanifest','icons/icon-192.png','icons/icon-180.png'];
+var C='dizhu-f126cc20f9', F=['./','manifest.webmanifest','icons/icon-192.png','icons/icon-180.png'];
 self.addEventListener('install',function(e){ self.skipWaiting(); e.waitUntil(caches.open(C).then(function(c){ return c.addAll(F); })); });
 self.addEventListener('activate',function(e){ e.waitUntil(caches.keys().then(function(k){ return Promise.all(k.filter(function(x){ return x.indexOf('dizhu-')===0&&x!==C; }).map(function(x){ return caches.delete(x); })); }).then(function(){ return self.clients.claim(); })); });
 self.addEventListener('fetch',function(e){

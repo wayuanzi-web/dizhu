@@ -15,7 +15,7 @@ function shuffleArr(a,rng){
 }
 function cloneS(S){
   return {h:[S.h[0].slice(),S.h[1].slice(),S.h[2].slice()],n:S.n.slice(),land:S.land,turn:S.turn,
-          last:S.last,lw:S.lw,pl:S.pl.slice(),bombs:S.bombs,np:S.np.slice()};
+          last:S.last,lw:S.lw,pl:S.pl.slice(),bombs:S.bombs,np:S.np.slice(),wild:S.wild};
 }
 function applyMove(S,who,mv){
   if(mv.t){
@@ -28,6 +28,7 @@ function applyMove(S,who,mv){
 }
 /* 打到結束；回傳贏家座位 */
 function rollout(S,lv){
+  if(S.wild>=0) virtualize(S);
   var who, mv, g=0;
   while(g++<400){
     who=S.turn;
@@ -40,6 +41,7 @@ function rollout(S,lv){
 }
 /* 明牌時只有一種牌局，照規則打只會得到「必贏」或「必輸」；讓每個人偶爾（10%）換一手，看哪個出法最穩 */
 function rolloutEps(S,rng){
+  if(S.wild>=0) virtualize(S);
   var who, mv, g=0, f, c, fr;
   while(g++<400){
     who=S.turn; fr=!S.last||S.lw===who; mv=policy(S,who,2);
@@ -175,7 +177,7 @@ Evaluator.prototype.step=function(ms){
     for(i=0;i<this.cands.length;i++){
       mv=this.cands[i];
       S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:K.n.slice(),land:K.land,turn:me,
-         last:this.base.last,lw:this.base.lw,pl:K.pl.slice(),bombs:this.base.bombs,np:this.base.np.slice()};
+         last:this.base.last,lw:this.base.lw,pl:K.pl.slice(),bombs:this.base.bombs,np:this.base.np.slice(),wild:K.wild};
       applyMove(S,me,mv);
       wnr=S.n[me]===0?me:K.open?rolloutEps(S,this.rng):rollout(S,null);
       win=sideWin(S,wnr,me);
@@ -225,12 +227,12 @@ BidEvaluator.prototype.step=function(ms){
       if((!la||(ea>=la[0]&&ea<=la[1]))&&(!lb||(eb>=lb[0]&&eb<=lb[1]))) break;
     }
     /* 我當地主 */
-    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:me,turn:me,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0]};
+    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:me,turn:me,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0],wild:this.lz?Math.floor(this.rng()*13):-1};
     for(i=0;i<15;i++) S.h[me][i]+=bot[i]; S.n[me]=20;
     w=rollout(S,null); if(w===me) this.wL++; this.ptL+=(w===me?1:-1)*outcomeMult(S,w);
     /* 牌比較好的那個對手當地主 */
     L=this.other>=0?this.other:bidEst(hs[a])>=bidEst(hs[b])?a:b;
-    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:L,turn:L,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0]};
+    S={h:[hs[0].slice(),hs[1].slice(),hs[2].slice()],n:[17,17,17],land:L,turn:L,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0],wild:this.lz?Math.floor(this.rng()*13):-1};
     for(i=0;i<15;i++) S.h[L][i]+=bot[i]; S.n[L]=20;
     w=rollout(S,null); if(w!==L) this.wF++; this.ptF+=(w!==L?1:-1)*outcomeMult(S,w);
     this.k++;
