@@ -161,7 +161,7 @@ function startHand(seed,exam,daily){
 function startReplay(no,byCoach){
   var hs=handAt(no), O=G.replay?UI.orig:{G:G,dec:UI.dec}, g=JSON.parse(JSON.stringify(G)), i, e, j;
   g.cards=hs; g.hist=g.hist.slice(0,no); g.pl=zero15(); g.np=[0,0,0]; g.bombs=0; g.last=null; g.lw=-1; g.result=null; g.counted=0; g.phase='play';
-  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; g.turn=g.land;
+  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; delete g.exact; g.turn=g.land;
   for(i=0;i<no;i++){
     e=g.hist[i];
     if(e.mv.t){
@@ -408,7 +408,35 @@ function recordPlay(C,mv,no){
     if(Math.max.apply(null,rs)-Math.min.apply(null,rs)>=0.10){ D.counted=1; exAdd(D.grade); }
   }
 }
+/* 殘局精算：打完先在背景一手一手往回算，打開檢討時補完 */
+function exactTick(g,R){
+  if(G!==g||g.exact) return;
+  if(R.step()) g.exact=R.result(); else setTimeout(function(){ exactTick(g,R); },15);
+}
+function exactOf(g){
+  if(!g.exact&&g.phase==='over'&&g.result) g.exact=new ExactReview(g).result();
+  return g.exact&&g.exact.val.length>1?g.exact:null;
+}
+function exactHTML(){
+  var E=exactOf(G), nm=['你','下家','上家'], isL=G.land===0; if(!E) return '';
+  var side=function(v){ return v===isL?'<b class="goodc">你這一邊必勝</b>':'<b class="badc">對方必勝</b>'; };
+  var h='<h3>殘局精算</h3><p>從第 '+(E.from+1)+' 手起，照三家實際的牌可以算到底：那時'+side(E.val[0])+'。';
+  if(!E.turns.length) return h+'之後沒有人失手，結果就沒再變過。</p><p class="mute">假設三家都看得到牌、都打到最好。</p>';
+  h+='之後勝負換邊 '+E.turns.length+' 次：</p>';
+  E.turns.forEach(function(t){
+    var mine=t.who===0, mate=!isL&&!mine&&t.who!==G.land;
+    h+='<div class="dcard"><div class="hd"><span>第 '+(t.no+1)+' 手・'+nm[t.who]+(t.who===G.land?'（地主）':mate?'（隊友）':'')+'</span></div><div>出了 <b>'+esc(t.mv)+'</b>，之後變成'+side(E.val[t.no+1-E.from])+'。</div>'+
+      (t.keep.length?'<div class="mute">守得住的出法：'+t.keep.slice(0,4).map(esc).join('、')+(t.keep.length>4?' 等':'')+'</div>':'')+'</div>';
+  });
+  return h+'<p class="mute">假設三家都看得到牌、都打到最好。實際打的時候看不到別人的牌，所以這裡的失手不一定是當時判斷錯，也不影響評分。</p>';
+}
+function exactLine(D){
+  var E=exactOf(G); if(!E||D.no<E.from||D.no>=G.hist.length) return '';
+  var isL=G.land===0, a=E.val[D.no-E.from]===isL, b=E.val[D.no+1-E.from]===isL;
+  return '<p>殘局精算（照實際的牌、三家都打到最好）：'+(!a?'這時對方已經必勝，你出什麼都一樣。':b?'<b class="goodc">你出完仍然必勝</b>。':'<b class="badc">原本必勝，這一手放掉了</b>。')+'</p>';
+}
 function onOver(){
+  if(!G.exact&&!(G.wild>=0)){ var g0=G, R0=new ExactReview(G); setTimeout(function(){ exactTick(g0,R0); },400); }
   if(G.counted) return; G.counted=1;
   var R=G.result, me=0, isL=G.land===me, win=R.landWin===isL;
   if(G.daily&&!G.replay&&LP.day[G.daily]===undefined){
@@ -722,7 +750,7 @@ function reviewHTML(){
         h+=det('r'+i,'為什麼、每種出法的勝率、當時別人的牌',
           glossify('<ul class="why">'+(D.why||[]).concat(D.sit||[]).map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>')+optsTable(D.opts,D.mine,D.pick)+
           (D.read&&D.read.rows.length?'<p class="mute">當時的讀牌：</p>'+readHTML(D.read,D.land):'')+
-          (D.actMine!==undefined?'<p>事後看牌：用當時實際的牌往下打（之後大家都照規則式打法）——你的出法 <b class="'+(D.actMine?'goodc':'badc')+'">'+(D.actMine?'贏':'輸')+'</b>'+(D.mine!==D.pick?'、教練的出法 <b class="'+(D.actPick?'goodc':'badc')+'">'+(D.actPick?'贏':'輸')+'</b>':'')+'。這只是那一種牌的結果；評分看的是所有可能分法的平均。</p>':'')+
+          (exactLine(D)||D.actMine===undefined?exactLine(D):'<p>事後看牌：用當時實際的牌往下打（之後大家都照規則式打法）——你的出法 <b class="'+(D.actMine?'goodc':'badc')+'">'+(D.actMine?'贏':'輸')+'</b>'+(D.mine!==D.pick?'、教練的出法 <b class="'+(D.actPick?'goodc':'badc')+'">'+(D.actPick?'贏':'輸')+'</b>':'')+'。這只是那一種牌的結果；評分看的是所有可能分法的平均。</p>')+
           '<p class="mute">當時實際的牌（打的時候看不到）：</p><div class="qcards">下家 '+rowIds(hs[1])+'</div><div class="qcards">上家 '+rowIds(hs[2])+'</div>',false);
       }
     }
@@ -735,6 +763,7 @@ function reviewHTML(){
     h+='<h3>最關鍵的 '+key.length+' 手</h3><p class="mute">讓勝率掉最多的決定，先看這幾手就好。</p>';
     key.forEach(function(i){ h+=card(UI.dec[i],i); });
   } else if(UI.dec.some(function(D){ return D.kind==='play'&&!D.forced; })) h+='<p class="goodc">這一局沒有讓勝率掉超過 3% 的出牌。</p>';
+  h+=exactHTML();
   if(UI.dec.length&&G.hist.length) h+='<button class="btn" data-re="c" style="width:100%;margin:6px 0">看'+(SET.coach==='solid'?'穩健':masterOn()?'大師':'冠軍')+'教練打同一副牌</button>';
   var bb=UI.dec.filter(function(D){ return D.kind!=='play'&&D.grade==='bad'; }).length;
   if(bb) h+='<p class="warnc">另外，叫地主、加倍或明牌有 '+bb+' 個失誤，在下面「其他決定」裡。</p>';

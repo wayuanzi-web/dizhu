@@ -1257,6 +1257,67 @@ function distinctLeads(a){
 }
 
 'use strict';
+/* ===== 46-exact：三家明牌精確求解（三家牌都攤開、兩個農民互相配合，地主贏不贏得了） =====
+   只用在打完之後的檢討。算不完（超過 limit）時 over＝true，結果不能用。不支援癩子。 */
+function Exact(land,limit){ this.land=land; this.memo=new Map(); this.nodes=0; this.limit=limit||150000; this.over=false; }
+function packH(h){ var x=0; for(var i=0;i<15;i++) x=x*5+h[i]; return x; }
+/* 輪到 who、桌上是 last（lw 出的；自己出的就是領出）：地主這一方贏不贏 */
+Exact.prototype.landWins=function(h,who,last,lw){
+  if(!last||lw===who){ last=null; lw=who; }
+  var key=packH(h[0])+','+packH(h[1])+','+packH(h[2])+','+who+(last?','+last.t+'.'+last.m+'.'+last.l+'.'+lw:''), v=this.memo.get(key);
+  if(v!==undefined) return v;
+  if(this.over||++this.nodes>this.limit){ this.over=true; return false; }
+  var isL=who===this.land, good=isL, na=cntN(h[who]), mvs=exactMoves(h[who],last), res=!good, i, nx=nextP(who), mateLed=last&&!isL&&lw!==this.land;
+  for(i=0;i<mvs.length;i++) if(mvs[i].c.length===na){ this.memo.set(key,good); return good; }
+  if(mateLed&&this.landWins(h,nx,last,lw)===good) res=good;
+  for(i=0;i<mvs.length&&res!==good&&!this.over;i++) if(this.after(h,who,mvs[i])===good) res=good;
+  if(res!==good&&last&&!mateLed&&this.landWins(h,nx,last,lw)===good) res=good;
+  if(!this.over) this.memo.set(key,res);
+  return res;
+};
+Exact.prototype.after=function(h,who,mv){
+  var g=h.slice(); g[who]=sub(h[who],mv);
+  if(!cntN(g[who])) return who===this.land;
+  return this.landWins(g,nextP(who),mv,who);
+};
+/* 已證明守得住必勝的出法（含不出）。每種各有自己的計算上限，算不完的不列，所以可能不是全部 */
+Exact.prototype.keep=function(h,who,last,lw,per){
+  var free=!last||lw===who, good=who===this.land, me=this, out=[];
+  function tryIt(m,f){ me.over=false; me.limit=me.nodes+per; var v=f(); if(!me.over&&v===good) out.push(m); }
+  if(!free) tryIt(PASS,function(){ return me.landWins(h,nextP(who),last,lw); });
+  exactMoves(h[who],free?null:last).forEach(function(m){ tryIt(m,function(){ return me.after(h,who,m); }); });
+  this.over=false; return out;
+};
+function exactMoves(h,last){
+  var seen={}, out=genAll(h,last).filter(function(m){ var k=mvKey(m)+'/'+m.m+'.'+m.l; if(seen[k]) return false; return seen[k]=1; });
+  return out.sort(function(x,y){ return (x.t>=T_B)-(y.t>=T_B)||y.c.length-x.c.length||x.m-y.m; });
+}
+/* 整局打完後往回算：from＝從第幾手起有精確結果，val[i]＝第 i 手出牌前地主是不是必勝（最後一格是實際結果），turns＝失手的那幾手 */
+function ExactReview(G,limit){
+  var i, e, h=[], last=null, lw=-1, who=G.land; this.G=G; this.pos=[]; this.val=[]; this.turns=[]; this.done=false; this.lim=limit||60000;
+  for(i=0;i<3;i++) h.push(cntOf(ranksOf(G.deal0[i].concat(i===G.land?G.bottom:[]))));
+  for(i=0;i<G.hist.length;i++){
+    e=G.hist[i]; this.pos.push({h:h,who:e.who,last:lw===e.who?null:last,lw:lw});
+    if(e.mv.t){ h=h.slice(); h[e.who]=sub(h[e.who],e.mv); last=e.mv; lw=e.who; }
+  }
+  this.X=new Exact(G.land); this.i=this.from=G.hist.length; this.val[this.i]=!!G.result.landWin; if(G.wild>=0||!this.i) this.done=true;
+}
+ExactReview.prototype.step=function(){
+  if(this.done) return true;
+  var P=this.pos[this.i-1], X=this.X, v, k; X.limit=X.nodes+this.lim; X.over=false;
+  v=X.landWins(P.h,P.who,P.last,P.lw);
+  if(X.over){ this.done=true; return true; }
+  this.i--; this.from=this.i; this.val[this.i]=v;
+  if(v!==this.val[this.i+1]){                       /* 出牌的人把自己這邊的必勝打掉了 */
+    k=X.keep(P.h,P.who,P.last,P.lw,4000);
+    this.turns.unshift({no:this.i,who:P.who,mv:mvName(this.G.hist[this.i].mv),keep:k.map(mvName)});
+  }
+  if(!this.i) this.done=true;
+  return this.done;
+};
+ExactReview.prototype.result=function(){ while(!this.step()); return {from:this.from,val:this.val.slice(this.from),turns:this.turns}; };
+
+'use strict';
 /* ===== 50-game：一局的流程（發牌、叫分／搶地主、加倍、出牌、結算） =====
    座位 0＝你、1＝下家（右邊）、2＝上家（左邊）；出牌順序 0→1→2。 */
 var SUITS=['♠','♥','♣','♦'];
@@ -2140,7 +2201,7 @@ function startHand(seed,exam,daily){
 function startReplay(no,byCoach){
   var hs=handAt(no), O=G.replay?UI.orig:{G:G,dec:UI.dec}, g=JSON.parse(JSON.stringify(G)), i, e, j;
   g.cards=hs; g.hist=g.hist.slice(0,no); g.pl=zero15(); g.np=[0,0,0]; g.bombs=0; g.last=null; g.lw=-1; g.result=null; g.counted=0; g.phase='play';
-  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; g.turn=g.land;
+  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; delete g.exact; g.turn=g.land;
   for(i=0;i<no;i++){
     e=g.hist[i];
     if(e.mv.t){
@@ -2387,7 +2448,35 @@ function recordPlay(C,mv,no){
     if(Math.max.apply(null,rs)-Math.min.apply(null,rs)>=0.10){ D.counted=1; exAdd(D.grade); }
   }
 }
+/* 殘局精算：打完先在背景一手一手往回算，打開檢討時補完 */
+function exactTick(g,R){
+  if(G!==g||g.exact) return;
+  if(R.step()) g.exact=R.result(); else setTimeout(function(){ exactTick(g,R); },15);
+}
+function exactOf(g){
+  if(!g.exact&&g.phase==='over'&&g.result) g.exact=new ExactReview(g).result();
+  return g.exact&&g.exact.val.length>1?g.exact:null;
+}
+function exactHTML(){
+  var E=exactOf(G), nm=['你','下家','上家'], isL=G.land===0; if(!E) return '';
+  var side=function(v){ return v===isL?'<b class="goodc">你這一邊必勝</b>':'<b class="badc">對方必勝</b>'; };
+  var h='<h3>殘局精算</h3><p>從第 '+(E.from+1)+' 手起，照三家實際的牌可以算到底：那時'+side(E.val[0])+'。';
+  if(!E.turns.length) return h+'之後沒有人失手，結果就沒再變過。</p><p class="mute">假設三家都看得到牌、都打到最好。</p>';
+  h+='之後勝負換邊 '+E.turns.length+' 次：</p>';
+  E.turns.forEach(function(t){
+    var mine=t.who===0, mate=!isL&&!mine&&t.who!==G.land;
+    h+='<div class="dcard"><div class="hd"><span>第 '+(t.no+1)+' 手・'+nm[t.who]+(t.who===G.land?'（地主）':mate?'（隊友）':'')+'</span></div><div>出了 <b>'+esc(t.mv)+'</b>，之後變成'+side(E.val[t.no+1-E.from])+'。</div>'+
+      (t.keep.length?'<div class="mute">守得住的出法：'+t.keep.slice(0,4).map(esc).join('、')+(t.keep.length>4?' 等':'')+'</div>':'')+'</div>';
+  });
+  return h+'<p class="mute">假設三家都看得到牌、都打到最好。實際打的時候看不到別人的牌，所以這裡的失手不一定是當時判斷錯，也不影響評分。</p>';
+}
+function exactLine(D){
+  var E=exactOf(G); if(!E||D.no<E.from||D.no>=G.hist.length) return '';
+  var isL=G.land===0, a=E.val[D.no-E.from]===isL, b=E.val[D.no+1-E.from]===isL;
+  return '<p>殘局精算（照實際的牌、三家都打到最好）：'+(!a?'這時對方已經必勝，你出什麼都一樣。':b?'<b class="goodc">你出完仍然必勝</b>。':'<b class="badc">原本必勝，這一手放掉了</b>。')+'</p>';
+}
 function onOver(){
+  if(!G.exact&&!(G.wild>=0)){ var g0=G, R0=new ExactReview(G); setTimeout(function(){ exactTick(g0,R0); },400); }
   if(G.counted) return; G.counted=1;
   var R=G.result, me=0, isL=G.land===me, win=R.landWin===isL;
   if(G.daily&&!G.replay&&LP.day[G.daily]===undefined){
@@ -2701,7 +2790,7 @@ function reviewHTML(){
         h+=det('r'+i,'為什麼、每種出法的勝率、當時別人的牌',
           glossify('<ul class="why">'+(D.why||[]).concat(D.sit||[]).map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>')+optsTable(D.opts,D.mine,D.pick)+
           (D.read&&D.read.rows.length?'<p class="mute">當時的讀牌：</p>'+readHTML(D.read,D.land):'')+
-          (D.actMine!==undefined?'<p>事後看牌：用當時實際的牌往下打（之後大家都照規則式打法）——你的出法 <b class="'+(D.actMine?'goodc':'badc')+'">'+(D.actMine?'贏':'輸')+'</b>'+(D.mine!==D.pick?'、教練的出法 <b class="'+(D.actPick?'goodc':'badc')+'">'+(D.actPick?'贏':'輸')+'</b>':'')+'。這只是那一種牌的結果；評分看的是所有可能分法的平均。</p>':'')+
+          (exactLine(D)||D.actMine===undefined?exactLine(D):'<p>事後看牌：用當時實際的牌往下打（之後大家都照規則式打法）——你的出法 <b class="'+(D.actMine?'goodc':'badc')+'">'+(D.actMine?'贏':'輸')+'</b>'+(D.mine!==D.pick?'、教練的出法 <b class="'+(D.actPick?'goodc':'badc')+'">'+(D.actPick?'贏':'輸')+'</b>':'')+'。這只是那一種牌的結果；評分看的是所有可能分法的平均。</p>')+
           '<p class="mute">當時實際的牌（打的時候看不到）：</p><div class="qcards">下家 '+rowIds(hs[1])+'</div><div class="qcards">上家 '+rowIds(hs[2])+'</div>',false);
       }
     }
@@ -2714,6 +2803,7 @@ function reviewHTML(){
     h+='<h3>最關鍵的 '+key.length+' 手</h3><p class="mute">讓勝率掉最多的決定，先看這幾手就好。</p>';
     key.forEach(function(i){ h+=card(UI.dec[i],i); });
   } else if(UI.dec.some(function(D){ return D.kind==='play'&&!D.forced; })) h+='<p class="goodc">這一局沒有讓勝率掉超過 3% 的出牌。</p>';
+  h+=exactHTML();
   if(UI.dec.length&&G.hist.length) h+='<button class="btn" data-re="c" style="width:100%;margin:6px 0">看'+(SET.coach==='solid'?'穩健':masterOn()?'大師':'冠軍')+'教練打同一副牌</button>';
   var bb=UI.dec.filter(function(D){ return D.kind!=='play'&&D.grade==='bad'; }).length;
   if(bb) h+='<p class="warnc">另外，叫地主、加倍或明牌有 '+bb+' 個失誤，在下面「其他決定」裡。</p>';
@@ -3070,7 +3160,7 @@ function renderSet(){
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 0.9。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 1.0。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;
