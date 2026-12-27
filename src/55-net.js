@@ -94,6 +94,7 @@ function netRate(q,isL){
 /* 跟 Evaluator 同樣的介面，教練畫面與檢討共用 */
 function NetEval(o,isL){ this.net=1; this.cands=o.moves; this.q=o.q; this.b=o.best; this.isL=isL; this.k=this.maxK=1; this.pt=null; this.read=null; }
 NetEval.prototype.step=function(){ return true; };
+NetEval.prototype.disp=function(i){ return this.rate(i); };
 NetEval.prototype.rate=function(i){ return netRate(this.q[i],this.isL); };
 NetEval.prototype.bestIdx=function(){ return this.b; };
 

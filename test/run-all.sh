@@ -11,6 +11,7 @@ node test/t10.js
 node test/t11.js 8000 500
 node test/t12.js
 node test/t13.js
+node test/t14.js
 node test/ui1.js 5 2
 node test/ui2.js 390
 node test/ui2.js 1280
