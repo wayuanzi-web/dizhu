@@ -40,13 +40,19 @@ function candMoves(S,me){
   }
   return out;
 }
-function knownOf(S,me,botLeft,hist,lvm,open){
+/* bd＝{lim:叫牌推出的範圍,bot:翻開的底牌}（bidClue） */
+function knownOf(S,me,botLeft,hist,lvm,open,bd){
   var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null,wild:S.wild>=0?S.wild:-1};
   if(open&&me!==S.land){ K.open=S.h[S.land].slice(); return K; }     /* 明牌：地主的牌看得到，剩下的就是隊友的 */
   if(hist&&hist.length&&K.wild<0) K.obs=buildObs(hist,S.land,me);
+  if(bd&&hist&&K.wild<0&&Object.keys(bd.lim).length) K.bid={lim:bd.lim,bot:bd.bot,by:farmBy(hist)};
   return K;
 }
-function baseOf(S){ return {last:S.last,lw:S.lw,bombs:S.bombs,np:S.np.slice()}; }
+/* 這一局的叫牌線索；看牌的人是 me。你怎麼叫不一定照門檻，所以範圍放寬 */
+function bidClue(G,me){ return G.bid&&G.bid.log.length?{lim:bidLimits(G.bid.log,G.mode,me,[1,G.lv[1],G.lv[2]]),bot:cntOf(ranksOf(G.bottom))}:null; }
+/* 叫牌、加倍時當農民的勝率：同一批實測，對高手與大師再往下修 */
+function farmBidCal(p,lv){ var d=lv===4?0.75:lv===3?0.3:0, q=Math.max(0.01,Math.min(0.99,p)); return d?1/(1+Math.exp(d-Math.log(q/(1-q)))):p; }
+function baseOf(S){ return {tot:S.n[0]+S.n[1]+S.n[2],last:S.last,lw:S.lw,bombs:S.bombs,np:S.np.slice()}; }
 
 /* 選牌：比規則式打法明顯好（勝率多 margin）才換 */
 function pickFromEval(ev,margin){
@@ -54,10 +60,10 @@ function pickFromEval(ev,margin){
   if(b!==0&&ev.rate(b)-ev.rate(0)<=margin) b=0;
   return b;
 }
-function mcChoose(S,me,botLeft,nW,seed,hist,lvm,open){
+function mcChoose(S,me,botLeft,nW,seed,hist,lvm,open,bd){
   var cands=candMoves(S,me);
   if(cands.length===1) return cands[0];
-  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm,open),baseOf(S),cands,nW,seed);
+  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm,open,bd),baseOf(S),cands,nW,seed);
   ev.step(1e9);
   return cands[pickFromEval(ev,0.02)];
 }

@@ -107,8 +107,25 @@ function buildObs(hist,land,me){
 }
 /* 一個世界的份量：每個決定「一樣」×1、「都有出但不同手」×mid、「一個出一個不出」×eps */
 var READ_W = {1:[0.5,0.12],2:[0.55,0.22],3:[0.7,0.4],4:[0.7,0.4],5:[0.3,0.4]};      /* 5＝高手當農民（56-farm） */
+/* 叫牌線索：把另外兩家還原成叫牌時的 17 張，跟他叫的分數對得上嗎（1＝對得上，差越多越小） */
+function bidFit(K,hs){
+  var B=K.bid, f=1, p, i, h, e, d;
+  for(p in B.lim){
+    p=+p; h=hs[p].slice();
+    for(i=0;i<15;i++) h[i]+=B.by[p][i]-(p===K.land?B.bot[i]:0);
+    for(i=0;i<15;i++) if(h[i]<0) return 0.02;
+    e=bidEst(h); d=Math.max(0,B.lim[p][0]-e,e-B.lim[p][1]); if(d) f*=Math.max(0.02,Math.exp(-d/0.03));
+  }
+  return f;
+}
+/* 抽一種發牌；有叫牌線索時，對不上的重抽，最多 8 次，剩下的差距記在份量裡 */
+function drawWorld(K,rng){
+  var t, hs, f; if(!K.bid) return {hs:sampleWorld(K,rng),f:1};
+  for(t=0;t<8;t++){ hs=sampleWorld(K,rng); f=bidFit(K,hs); if(f>=1||rng()<f) return {hs:hs,f:1}; }
+  return {hs:hs,f:f};
+}
 function worldWeight(K,hs){
-  var obs=K.obs, w=1, i, j, o, h, S, pm, lv, P;
+  var obs=K.obs||[], w=1, i, j, o, h, S, pm, lv, P;
   for(i=0;i<obs.length;i++){
     o=obs[i]; h=hs[o.who].slice();
     for(j=0;j<15;j++) h[j]+=o.after[j];
@@ -149,14 +166,14 @@ function Evaluator(K,base,cands,maxK,seed){
   this.rng=mulberry(seed||1);
   this.w=cands.map(function(){return 0;});
   this.pt=cands.map(function(){return 0;});
-  this.reading=!!(K.obs&&K.obs.length);
+  this.reading=!!(K.obs&&K.obs.length)||!!K.bid;
   this.R=this.reading?maxK*3:0; this.pool=[]; this.wts=[]; this.sel=null; this.read=null;
 }
 /* 讀牌：先抽 3 倍的世界、算份量，再照份量挑出要模擬的那一批 */
 Evaluator.prototype.prep=function(t0,ms){
   var K=this.K, hs, i;
   while(this.pool.length<this.R){
-    hs=sampleWorld(K,this.rng); this.pool.push(hs); this.wts.push(worldWeight(K,hs));
+    hs=drawWorld(K,this.rng); this.pool.push(hs.hs); this.wts.push(hs.f*worldWeight(K,hs.hs));
     if(Date.now()-t0>=ms) return false;
   }
   var sw=0; for(i=0;i<this.wts.length;i++) sw+=this.wts[i];
@@ -190,6 +207,21 @@ Evaluator.prototype.step=function(ms){
   return this.k>=this.maxK||!!(this.stopAt&&this.k>=this.stopAt);
 };
 Evaluator.prototype.rate=function(i){ return this.k?this.w[i]/this.k:0; };
+/* 顯示用的勝率：模擬裡大家都照規則式打法，對手較強或你當農民時會太樂觀。用冠軍教練實際打完的整局校正（test/coachcal.js 產生，test/t14.js 核對公式）。
+   每組＝[常數, 原始勝率的對數勝算, 牌還很多時（只有地主）, 每一局模擬都贏時]；普通對手、你當地主時本來就準，沒有列 */
+var COACH_CAL={L3:[-0.99,0.80,0.92,1.73],L4:[-2.08,0.99,1.48,1.89],F2:[-0.49,0.78,0,3.10],F3:[-1.28,0.63,0,2.37],F4:[-1.49,0.49,0,2.31]};
+function coachCal(p,key,n){
+  var c=COACH_CAL[key], q, z; if(!c) return p;
+  q=Math.max(0.02,Math.min(0.98,p)); z=c[0]+c[1]*Math.log(q/(1-q))+c[2]*(n-27)/27+(p>=0.9999?c[3]:0);
+  return 1/(1+Math.exp(-z));
+}
+/* 教練選的那一手套校正；其他出法保持跟它的原始差距（不放大誤差），太低時改照比例，不會變負的 */
+Evaluator.prototype.show=function(r){
+  if(!this.cal) return r;
+  var a=this.rate(pickFromEval(this,0.015)), c=coachCal(a,this.cal,this.base.tot);
+  return a?Math.min(1,Math.max(c-(a-r),c*Math.min(1,r/a))):Math.min(r,c);
+};
+Evaluator.prototype.disp=function(i){ return this.cands[i].c.length===this.K.n[this.K.me]?1:this.show(this.rate(i)); };
 Evaluator.prototype.bestIdx=function(){
   var b=0,i; for(i=1;i<this.cands.length;i++) if(this.w[i]>this.w[b]||(this.w[i]===this.w[b]&&this.pt[i]>this.pt[b])) b=i;
   return b;

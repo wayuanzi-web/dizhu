@@ -1071,8 +1071,25 @@ function buildObs(hist,land,me){
 }
 /* 一個世界的份量：每個決定「一樣」×1、「都有出但不同手」×mid、「一個出一個不出」×eps */
 var READ_W = {1:[0.5,0.12],2:[0.55,0.22],3:[0.7,0.4],4:[0.7,0.4],5:[0.3,0.4]};      /* 5＝高手當農民（56-farm） */
+/* 叫牌線索：把另外兩家還原成叫牌時的 17 張，跟他叫的分數對得上嗎（1＝對得上，差越多越小） */
+function bidFit(K,hs){
+  var B=K.bid, f=1, p, i, h, e, d;
+  for(p in B.lim){
+    p=+p; h=hs[p].slice();
+    for(i=0;i<15;i++) h[i]+=B.by[p][i]-(p===K.land?B.bot[i]:0);
+    for(i=0;i<15;i++) if(h[i]<0) return 0.02;
+    e=bidEst(h); d=Math.max(0,B.lim[p][0]-e,e-B.lim[p][1]); if(d) f*=Math.max(0.02,Math.exp(-d/0.03));
+  }
+  return f;
+}
+/* 抽一種發牌；有叫牌線索時，對不上的重抽，最多 8 次，剩下的差距記在份量裡 */
+function drawWorld(K,rng){
+  var t, hs, f; if(!K.bid) return {hs:sampleWorld(K,rng),f:1};
+  for(t=0;t<8;t++){ hs=sampleWorld(K,rng); f=bidFit(K,hs); if(f>=1||rng()<f) return {hs:hs,f:1}; }
+  return {hs:hs,f:f};
+}
 function worldWeight(K,hs){
-  var obs=K.obs, w=1, i, j, o, h, S, pm, lv, P;
+  var obs=K.obs||[], w=1, i, j, o, h, S, pm, lv, P;
   for(i=0;i<obs.length;i++){
     o=obs[i]; h=hs[o.who].slice();
     for(j=0;j<15;j++) h[j]+=o.after[j];
@@ -1113,14 +1130,14 @@ function Evaluator(K,base,cands,maxK,seed){
   this.rng=mulberry(seed||1);
   this.w=cands.map(function(){return 0;});
   this.pt=cands.map(function(){return 0;});
-  this.reading=!!(K.obs&&K.obs.length);
+  this.reading=!!(K.obs&&K.obs.length)||!!K.bid;
   this.R=this.reading?maxK*3:0; this.pool=[]; this.wts=[]; this.sel=null; this.read=null;
 }
 /* 讀牌：先抽 3 倍的世界、算份量，再照份量挑出要模擬的那一批 */
 Evaluator.prototype.prep=function(t0,ms){
   var K=this.K, hs, i;
   while(this.pool.length<this.R){
-    hs=sampleWorld(K,this.rng); this.pool.push(hs); this.wts.push(worldWeight(K,hs));
+    hs=drawWorld(K,this.rng); this.pool.push(hs.hs); this.wts.push(hs.f*worldWeight(K,hs.hs));
     if(Date.now()-t0>=ms) return false;
   }
   var sw=0; for(i=0;i<this.wts.length;i++) sw+=this.wts[i];
@@ -1154,6 +1171,21 @@ Evaluator.prototype.step=function(ms){
   return this.k>=this.maxK||!!(this.stopAt&&this.k>=this.stopAt);
 };
 Evaluator.prototype.rate=function(i){ return this.k?this.w[i]/this.k:0; };
+/* 顯示用的勝率：模擬裡大家都照規則式打法，對手較強或你當農民時會太樂觀。用冠軍教練實際打完的整局校正（test/coachcal.js 產生，test/t14.js 核對公式）。
+   每組＝[常數, 原始勝率的對數勝算, 牌還很多時（只有地主）, 每一局模擬都贏時]；普通對手、你當地主時本來就準，沒有列 */
+var COACH_CAL={L3:[-0.99,0.80,0.92,1.73],L4:[-2.08,0.99,1.48,1.89],F2:[-0.49,0.78,0,3.10],F3:[-1.28,0.63,0,2.37],F4:[-1.49,0.49,0,2.31]};
+function coachCal(p,key,n){
+  var c=COACH_CAL[key], q, z; if(!c) return p;
+  q=Math.max(0.02,Math.min(0.98,p)); z=c[0]+c[1]*Math.log(q/(1-q))+c[2]*(n-27)/27+(p>=0.9999?c[3]:0);
+  return 1/(1+Math.exp(-z));
+}
+/* 教練選的那一手套校正；其他出法保持跟它的原始差距（不放大誤差），太低時改照比例，不會變負的 */
+Evaluator.prototype.show=function(r){
+  if(!this.cal) return r;
+  var a=this.rate(pickFromEval(this,0.015)), c=coachCal(a,this.cal,this.base.tot);
+  return a?Math.min(1,Math.max(c-(a-r),c*Math.min(1,r/a))):Math.min(r,c);
+};
+Evaluator.prototype.disp=function(i){ return this.cands[i].c.length===this.K.n[this.K.me]?1:this.show(this.rate(i)); };
 Evaluator.prototype.bestIdx=function(){
   var b=0,i; for(i=1;i<this.cands.length;i++) if(this.w[i]>this.w[b]||(this.w[i]===this.w[b]&&this.pt[i]>this.pt[b])) b=i;
   return b;
@@ -1566,6 +1598,7 @@ function netRate(q,isL){
 /* 跟 Evaluator 同樣的介面，教練畫面與檢討共用 */
 function NetEval(o,isL){ this.net=1; this.cands=o.moves; this.q=o.q; this.b=o.best; this.isL=isL; this.k=this.maxK=1; this.pt=null; this.read=null; }
 NetEval.prototype.step=function(){ return true; };
+NetEval.prototype.disp=function(i){ return this.rate(i); };
 NetEval.prototype.rate=function(i){ return netRate(this.q[i],this.isL); };
 NetEval.prototype.bestIdx=function(){ return this.b; };
 
@@ -1691,13 +1724,19 @@ function candMoves(S,me){
   }
   return out;
 }
-function knownOf(S,me,botLeft,hist,lvm,open){
+/* bd＝{lim:叫牌推出的範圍,bot:翻開的底牌}（bidClue） */
+function knownOf(S,me,botLeft,hist,lvm,open,bd){
   var K={me:me,hand:S.h[me].slice(),n:S.n.slice(),pl:S.pl.slice(),land:S.land,botLeft:botLeft||null,obs:null,lvm:lvm||null,wild:S.wild>=0?S.wild:-1};
   if(open&&me!==S.land){ K.open=S.h[S.land].slice(); return K; }     /* 明牌：地主的牌看得到，剩下的就是隊友的 */
   if(hist&&hist.length&&K.wild<0) K.obs=buildObs(hist,S.land,me);
+  if(bd&&hist&&K.wild<0&&Object.keys(bd.lim).length) K.bid={lim:bd.lim,bot:bd.bot,by:farmBy(hist)};
   return K;
 }
-function baseOf(S){ return {last:S.last,lw:S.lw,bombs:S.bombs,np:S.np.slice()}; }
+/* 這一局的叫牌線索；看牌的人是 me。你怎麼叫不一定照門檻，所以範圍放寬 */
+function bidClue(G,me){ return G.bid&&G.bid.log.length?{lim:bidLimits(G.bid.log,G.mode,me,[1,G.lv[1],G.lv[2]]),bot:cntOf(ranksOf(G.bottom))}:null; }
+/* 叫牌、加倍時當農民的勝率：同一批實測，對高手與大師再往下修 */
+function farmBidCal(p,lv){ var d=lv===4?0.75:lv===3?0.3:0, q=Math.max(0.01,Math.min(0.99,p)); return d?1/(1+Math.exp(d-Math.log(q/(1-q)))):p; }
+function baseOf(S){ return {tot:S.n[0]+S.n[1]+S.n[2],last:S.last,lw:S.lw,bombs:S.bombs,np:S.np.slice()}; }
 
 /* 選牌：比規則式打法明顯好（勝率多 margin）才換 */
 function pickFromEval(ev,margin){
@@ -1705,10 +1744,10 @@ function pickFromEval(ev,margin){
   if(b!==0&&ev.rate(b)-ev.rate(0)<=margin) b=0;
   return b;
 }
-function mcChoose(S,me,botLeft,nW,seed,hist,lvm,open){
+function mcChoose(S,me,botLeft,nW,seed,hist,lvm,open,bd){
   var cands=candMoves(S,me);
   if(cands.length===1) return cands[0];
-  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm,open),baseOf(S),cands,nW,seed);
+  var ev=new Evaluator(knownOf(S,me,botLeft,hist,lvm,open,bd),baseOf(S),cands,nW,seed);
   ev.step(1e9);
   return cands[pickFromEval(ev,0.02)];
 }
@@ -2308,9 +2347,9 @@ function scheduleAuto(){
 }
 /* 加倍：看得到自己的牌和底牌，模擬 240 局；別人已經決定，贏面過半就值得加 */
 function landChance(me,N){                     /* 從 me 看得到的資訊，模擬 me 這一邊的勝率 */
-  var S=simS(G), K=knownOf(S,me,G.land===me?null:G.botLeft,null,null,G.open), rng=mulberry(G.seed+77), w=0, i, S2;
-  for(i=0;i<N;i++){ S2=cloneS(S); S2.h=sampleWorld(K,rng); S2.turn=S2.land; if(sideWin(S2,K.open?rolloutEps(S2,rng):rollout(S2,null),me)) w++; }
-  return w/N;
+  var S=simS(G), K=knownOf(S,me,G.land===me?null:G.botLeft,[],null,G.open,bidClue(G,me)), rng=mulberry(G.seed+77), w=0, tot=0, i, S2, d;
+  for(i=0;i<N;i++){ d=drawWorld(K,rng); S2=cloneS(S); S2.h=d.hs; S2.turn=S2.land; tot+=d.f; if(sideWin(S2,K.open?rolloutEps(S2,rng):rollout(S2,null),me)) w+=d.f; }
+  return me===0&&G.land!==0&&!G.open&&!(G.wild>=0)?farmBidCal(w/tot,oppLv()):w/tot;
 }
 function startDblCoach(){
   var p=landChance(0,240), th=G.open&&G.land===0?0.62:0.53;      /* 自己攤了牌，農民會打得更準，門檻高一點 */
@@ -2361,7 +2400,7 @@ function botPlay(){
   if(G.open&&w!==G.land&&G.lv[w]>=2) mv=mcChoose(S,w,null,90,G.seed+G.hist.length*131+w,null,null,1);      /* 看得到地主的牌 */
   else if(G.lv[w]===4&&netReady()&&!(G.wild>=0)){ var o=netFor(w,S); mv=o.moves[o.best]; }
   else if(farmOn(w)) mv=farmPick(S,w,farmBy(G.hist));                                        /* 高手農民：大師教出來的小網路 */
-  else if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm); }
+  else if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm,0,bidClue(G,w)); }
   else mv=policy(S,w,G.lv[w]);
   if(!mv.t&&isFree(G)){ var lo=lowestRank(S.h[w]); mv=mk(T_S,lo,1,[lo]); }
   var pr=gPlay(G,w,idsForMove(G,w,mv),mv); fxPlay(w,pr.mv||mv);
@@ -2376,20 +2415,23 @@ function startBidCoach(){
   UI.coach.ev.lz=G.lz;
   UI.ctimer=setTimeout(coachTick,30);
 }
+/* 對手實際的強度（大師還沒下載好時由高手頂著） */
+function oppLv(){ var l=Math.max(G.lv[1],G.lv[2]); return l===4&&!netReady()?3:l; }
 function humanTurn(){
   var S=simS(G), free=isFree(G);
   UI.cant=!free&&!followsOf(S,S.h[0],G.last).length;
   if(masterOn()&&!UI.cant){
     var o=netFor(0,S), M={kind:'play',S:S,cands:o.moves,ev:o.moves.length>1?new NetEval(o,G.land===0):null,done:true,pick:o.best,t0:Date.now(),sit:situation(S,0,G.land===0?null:G.botLeft)};
     if(M.ev&&G.hist.length){                       /* 讀牌照舊在背景算，算好才補上 */
-      M.rd=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv),baseOf(S),[PASS],320,G.seed+G.hist.length*977+11);
+      M.rd=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv,0,bidClue(G,0)),baseOf(S),[PASS],320,G.seed+G.hist.length*977+11);
       if(M.rd.reading) UI.ctimer=setTimeout(readTick,60);
     }
     UI.coach=M; return;
   }
   var cands=candMoves(S,0), C={kind:'play',S:S,cands:cands,ev:null,done:true,pick:0,t0:Date.now(),sit:situation(S,0,G.land===0?null:G.botLeft)};
   if(cands.length>1){
-    C.ev=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv,G.open),baseOf(S),cands,320,G.seed+G.hist.length*977+11);
+    C.ev=new Evaluator(knownOf(S,0,G.land===0?null:G.botLeft,G.hist,G.lv,G.open,bidClue(G,0)),baseOf(S),cands,320,G.seed+G.hist.length*977+11);
+    if(!G.open&&!(G.wild>=0)) C.ev.cal=(G.land===0?'L':'F')+oppLv();
     C.done=false;
     UI.ctimer=setTimeout(coachTick,30);
   }
@@ -2414,7 +2456,7 @@ function coachDone(){
   scheduleAuto();
 }
 function bidPlan(C){
-  var k=Math.max(1,C.ev.k), pL=C.ev.wL/k, pF=C.ev.wF/k, B=G.bid, v, label, why;
+  var k=Math.max(1,C.ev.k), pL=C.ev.wL/k, pF=G.lz?C.ev.wF/k:farmBidCal(C.ev.wF/k,oppLv()), B=G.bid, v, label, why;
   var last=B.log.length===2&&(G.mode==='score'?B.hi===0:B.stage==='call');      /* 前兩家都不叫 */
   var adv=bidAdvice(pL,pF,G.mode==='score'?B.hi:1,last), evL;
   if(G.mode==='score'){ v=adv.bid>B.hi?adv.bid:0; label=v?'叫 '+v+' 分':'不叫'; evL=adv.evL(3); }
@@ -2466,7 +2508,7 @@ function humanPlay(ids,want){
 }
 /* 給表格用的出法清單；大師會列出全部合法出法，只留前 7 名和你出的那一手 */
 function evOpts(ev,cands,keep){
-  var a=cands.map(function(c,j){ return {name:mvName(c),r:ev.rate(j),pt:ev.pt?ev.pt[j]/ev.k:null,j:j}; });
+  var a=cands.map(function(c,j){ return {name:mvName(c),r:ev.disp(j),pt:ev.pt?ev.pt[j]/ev.k:null,j:j}; });
   if(ev.net) a=a.sort(function(x,y){ return ev.q[y.j]-ev.q[x.j]; }).filter(function(x,i){ return i<7||x.j===keep; });
   return a;
 }
@@ -2485,8 +2527,9 @@ function recordPlay(C,mv,no){
       var e2=new Evaluator(ev.K,ev.base,[mv],ev.maxK,G.seed+no*977+11); e2.stopAt=ev.k; e2.step(1e9); rMine=e2.rate(0);
     }
     var ref=Math.max(ev.rate(best),ev.rate(pick));
-    D.k=ev.k; D.rMine=rMine; D.pick=mvName(cands[pick]); D.rPick=ev.rate(pick);
-    D.grade=(idx===pick)?'ok':gradeOf(ref-rMine);
+    D.k=ev.k; D.pick=mvName(cands[pick]); D.rPick=ev.disp(pick);
+    D.grade=(idx===pick)?'ok':gradeOf(ref-rMine);      /* 評分用原始差距 */
+    rMine=D.rMine=idx>=0?ev.disp(idx):NE?rMine:ev.show(rMine);
     D.opts=evOpts(ev,cands,idx); D.net=NE?1:0;
     if(idx<0) D.opts.push({name:mvName(mv),r:rMine,pt:null});
     D.why=reasonFor(S,0,cands[pick]);
@@ -2701,13 +2744,13 @@ function optsTable(opts,mineName,pickName){
 function deepHTML(S,k){
   if(S.wild>=0) return '<p>把還沒出現的牌隨機分給另外兩家'+(G.open&&S.land!==0?'（地主攤了牌，所以是確定的）':'')+'，每個出法各打 '+k+' 局。模擬時每家先把癩子換成最省手數的牌，之後照規則式打法出完。</p><p class="mute">限制：實戰中癩子可以臨時改當別的牌，模擬沒有這個彈性，也沒有讀牌，所以比一般玩法粗略。</p>';
   if(G.open&&S.land!==0) return '<p>地主攤了牌，剩下的就是隊友的牌，所以三家的牌都確定了。每個出法打 '+k+' 局，之後大家照規則式打法出牌，但每一手有 10% 會換成別的出法，看哪個出法最穩。你這一邊贏的比例就是勝率。</p>';
-  var strong=S.land===0&&(G.lv[1]>=3||G.lv[2]>=3)?'<p class="mute">這一局的農民比模擬裡的農民強，你當地主的實際勝率通常比這個數字低。比較「哪個出法好」時照樣可以用。</p>':'';
+  var cal=COACH_CAL[(S.land===0?'L':'F')+oppLv()], strong=cal?'<p>模擬裡的對手比這一局的對手弱，直接用會太樂觀。所以顯示的勝率再用<b>實際打完的幾百局</b>校正過：教練說 60%，打到底大約就贏六成（前提是後面也照教練打）。各出法之間的差距沒有動。</p>':'';
   var nU=S.n[1]+S.n[2], se=Math.round(100*0.5/Math.sqrt(Math.max(1,k)));
-  return '<p>把還沒出現的 '+nU+' 張牌，照兩家的張數（'+S.n[1]+' 張、'+S.n[2]+' 張）隨機分下去'+(S.land!==0?'；地主還沒出的底牌固定放在地主手上':'')+'。一種分法叫一個世界。有出牌紀錄之後會先讀牌：跟對手之前的打法對不上的世界少用。</p>'+
-    '<p>每個候選出法都在同一批 '+k+' 個世界裡把整局打完，之後每個人（包括你）都照規則式打法出牌。你這一邊贏的比例就是<b>勝率</b>，誤差大約 ±'+se+'%。</p>'+
+  return '<p>把還沒出現的 '+nU+' 張牌，照兩家的張數（'+S.n[1]+' 張、'+S.n[2]+' 張）隨機分下去'+(S.land!==0?'；地主還沒出的底牌固定放在地主手上':'')+'。一種分法叫一個世界。跟叫牌紀錄對不上的分法先排除；有出牌紀錄之後還會讀牌，跟對手之前的打法對不上的少用。</p>'+
+    '<p>每個候選出法都在同一批 '+k+' 個世界裡把整局打完，之後每個人（包括你）都照規則式打法出牌。你這一邊贏的比例就是<b>勝率</b>，誤差大約 ±'+se+'%。</p>'+strong+
     '<p><b>平均倍數</b>：贏記正、輸記負，乘上那一局的炸彈和春天倍數，再取平均。勝率接近時看這個。</p>'+
     '<p>★ 是教練的建議：比規則式打法的首選勝率高出 1.5% 以上才換，不然維持原判斷，避免被誤差帶著走。</p>'+
-    '<p class="mute">限制：模擬裡的對手看不到你的牌，也不會做很深的配合；數字是估計，不是保證。</p>'+strong;
+    '<p class="mute">限制：模擬裡的對手看不到你的牌，也不會做很深的配合；數字是估計，不是保證。</p>';
 }
 function netDeep(){
   return '<p>大師是公開的鬥地主 AI「DouZero」：它自己跟自己打了非常多局，學會看手牌、已出的牌、張數和最近 15 手，替每一種合法出法打分數。它跟你一樣看不到別人的牌。</p>'+
@@ -2758,8 +2801,8 @@ function renderCoach(){
   } else {
     var mv=coachPickMove(), pi=C.cands.indexOf(mv);
     h+='<div id="cline"><div class="t">'+tag+'：<b>'+esc(mvName(mv))+'</b><span class="p" id="cprog">'+
-      (C.ev?(C.done?'這樣出，你這一邊的勝率約 '+pct(C.ev.rate(pi))+(C.ev.net?'（大師估計）':'（模擬 '+C.ev.k+' 局）'):'模擬中… '+C.ev.k+'／'+C.ev.maxK):(UI.cant?'沒有牌壓得過':'只有這一種出法'))+
-      (SET.coach==='solid'&&C.ev&&C.done&&C.pick!==0?'<br>冠軍教練會改出「'+esc(mvName(C.cands[C.pick]))+'」，勝率約 '+pct(C.ev.rate(C.pick))+'；評分以冠軍為準。':'')+'</span></div>'+
+      (C.ev?(C.done?'這樣出，你這一邊的勝率約 '+pct(C.ev.disp(pi))+(C.ev.net?'（大師估計）':'（模擬 '+C.ev.k+' 局'+(COACH_CAL[C.ev.cal]?'，已校正':'')+'）'):'模擬中… '+C.ev.k+'／'+C.ev.maxK):(UI.cant?'沒有牌壓得過':'只有這一種出法'))+
+      (SET.coach==='solid'&&C.ev&&C.done&&C.pick!==0?'<br>冠軍教練會改出「'+esc(mvName(C.cands[C.pick]))+'」，勝率約 '+pct(C.ev.disp(C.pick))+'；評分以冠軍為準。':'')+'</span></div>'+
       '<button class="btn sm pri" id="bCoach"'+(C.done?'':' disabled')+'>照教練出</button></div>';
     var why2='<ul class="why">'+reasonFor(C.S,0,mv).concat(C.sit).map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>';
     h+=det('why','為什麼這樣出、現在的局勢',glossify(why2),false);
@@ -3216,7 +3259,7 @@ function renderSet(){
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 1.1。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 1.2。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;

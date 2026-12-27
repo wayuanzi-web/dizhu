@@ -8,5 +8,5 @@ const { chromium } = require('playwright');
   r=await run({lv:3,land:1,seed:6}); ok('電腦當地主，只有你的隊友用',r.over&&r.who==='2',r);
   r=await run({lv:2,land:0,seed:7}); ok('普通不用',r.over&&!r.n); r=await run({lv:3,land:0,seed:8,open:1}); ok('明牌不用',r.over&&!r.n); r=await run({lv:3,land:0,seed:9,lz:1}); ok('癩子不用',r.over&&!r.n);
   r=await run({lv:4,land:0,seed:10}); ok('大師沒下載好時頂著',r.over&&r.who==='12',r);
-  ok('教練有說明對手較強',await p.evaluate(()=>{ G.lv=[0,3,3]; G.wild=-1; G.open=0; const S=simS(G); S.land=0; S.wild=-1; return /通常比這個數字低/.test(deepHTML(S,100)); }));
+  ok('教練有說明對手較強',await p.evaluate(()=>{ G.lv=[0,3,3]; G.wild=-1; G.open=0; const S=simS(G); S.land=0; S.wild=-1; return /實際打完的幾百局/.test(deepHTML(S,100)); }));
   console.log(bad.length?'失敗 '+bad.join('、'):'ui10 全部通過'); await b.close(); process.exit(bad.length?1:0); })();
