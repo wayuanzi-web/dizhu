@@ -2801,7 +2801,7 @@ function renderCoach(){
   } else {
     var mv=coachPickMove(), pi=C.cands.indexOf(mv);
     h+='<div id="cline"><div class="t">'+tag+'：<b>'+esc(mvName(mv))+'</b><span class="p" id="cprog">'+
-      (C.ev?(C.done?'這樣出，你這一邊的勝率約 '+pct(C.ev.disp(pi))+(C.ev.net?'（大師估計）':'（模擬 '+C.ev.k+' 局）'):'模擬中… '+C.ev.k+'／'+C.ev.maxK):(UI.cant?'沒有牌壓得過':'只有這一種出法'))+
+      (C.ev?(C.done?'這樣出，你這一邊的勝率約 '+pct(C.ev.disp(pi))+(C.ev.net?'（大師估計）':'（模擬 '+C.ev.k+' 局'+(COACH_CAL[C.ev.cal]?'，已校正':'')+'）'):'模擬中… '+C.ev.k+'／'+C.ev.maxK):(UI.cant?'沒有牌壓得過':'只有這一種出法'))+
       (SET.coach==='solid'&&C.ev&&C.done&&C.pick!==0?'<br>冠軍教練會改出「'+esc(mvName(C.cands[C.pick]))+'」，勝率約 '+pct(C.ev.disp(C.pick))+'；評分以冠軍為準。':'')+'</span></div>'+
       '<button class="btn sm pri" id="bCoach"'+(C.done?'':' disabled')+'>照教練出</button></div>';
     var why2='<ul class="why">'+reasonFor(C.S,0,mv).concat(C.sit).map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>';
