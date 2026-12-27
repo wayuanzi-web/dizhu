@@ -242,7 +242,7 @@ function renderSet(){
     row('不洗牌','牌只切不洗、一疊一疊發，炸彈和長順變多。下一局生效。',segH('ns',oo))+
     row('癩子','翻底牌後隨機定一個點數，那四張可以當任何非王的牌。大小：王炸、純癩子炸、硬炸、軟炸，都是 ×2。大師沒學過，會改用模擬。下一局生效。',segH('lz',oo))+
     row('明牌','地主出第一張牌前可以攤牌：這一局 ×2，但農民看得到牌。普通以上的電腦農民會利用這個資訊。下一局生效。',segH('open',oo))+
-    row('對手等級','新手不拆牌不配合；普通照規則式打法；高手每一步用模擬選牌；大師是公開的強 AI（DouZero）。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手'],[4,'大師']]))+
+    row('對手等級','新手不拆牌不配合；普通照規則式打法；高手當地主時用模擬選牌，當農民時用大師教出來的小網路；大師是公開的強 AI（DouZero）。下一局生效。',segH('lv',[[1,'新手'],[2,'普通'],[3,'高手'],[4,'大師']]))+
     '<p class="mute netp" style="font-size:12px">'+netText()+'</p>'+
     row('聲音','報牌用手機內建的語音念出牌型。',segH('snd',[[0,'靜音'],[1,'音效'],[2,'音效＋報牌']]))+
     row('速度','',segH('speed',[[1,'慢'],[2,'中'],[3,'快'],[4,'超快']]))+
@@ -252,7 +252,7 @@ function renderSet(){
     row('壓不過時自動不出','',segH('autopass',oo))+
     row('託管','輪到你時自動照教練出。',segH('auto',oo))+
     '<div style="margin-top:12px"><button class="btn pri" id="setNew" style="width:100%">用現在的設定開新的一局</button></div>'+
-    '<p class="mute" style="margin-top:14px">地主軍師 1.0。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
+    '<p class="mute" style="margin-top:14px">地主軍師 1.1。規則：一副牌三人、順子最大到 A、四帶二不算炸彈、炸彈與王炸各 ×2、春天與反春天 ×2。全部在你的瀏覽器裡計算，不會把牌局傳出去；只會下載標題字型，和選「大師」時的模型。大師使用 DouZero（kwai/DouZero，Apache-2.0 授權）的官方權重。</p>';
 }
 function setClick(e){
   var b=e.target.closest('button'); if(!b) return;

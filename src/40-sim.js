@@ -106,7 +106,7 @@ function buildObs(hist,land,me){
   return obs.slice(-READ_M);
 }
 /* 一個世界的份量：每個決定「一樣」×1、「都有出但不同手」×mid、「一個出一個不出」×eps */
-var READ_W = {1:[0.5,0.12],2:[0.55,0.22],3:[0.7,0.4],4:[0.7,0.4]};
+var READ_W = {1:[0.5,0.12],2:[0.55,0.22],3:[0.7,0.4],4:[0.7,0.4],5:[0.3,0.4]};      /* 5＝高手當農民（56-farm） */
 function worldWeight(K,hs){
   var obs=K.obs, w=1, i, j, o, h, S, pm, lv, P;
   for(i=0;i<obs.length;i++){
@@ -114,7 +114,7 @@ function worldWeight(K,hs){
     for(j=0;j<15;j++) h[j]+=o.after[j];
     S={h:[null,null,null],n:o.n,land:K.land,turn:o.who,last:o.last,lw:o.lw,pl:o.pl,bombs:o.bombs,np:o.np};
     S.h[o.who]=h;
-    lv=(K.lvm&&K.lvm[o.who])||2; P=READ_W[lv];
+    lv=(K.lvm&&K.lvm[o.who])||2; P=READ_W[lv===3&&o.who!==K.land?5:lv];
     pm=policy(S,o.who,lv===1?1:2);
     if(!pm.t!==!o.mv.t) w*=P[1];
     else if(pm.t&&(pm.t!==o.mv.t||pm.m!==o.mv.m)) w*=P[0];

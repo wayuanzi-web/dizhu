@@ -262,10 +262,13 @@ function needNet(cacheOnly){
 }
 function masterOn(){ return SET.coach==='master'&&netReady()&&!G.exam&&!(G.open&&G.land!==0)&&!(G.wild>=0); }   /* 大師沒學過「看得到地主的牌」，明牌局當農民時用模擬 */
 function netFor(who,S){ return netPlay(G.land,who,S.h[who],G.hist,isFree(G)?null:G.last); }
+/* 小農民腦：高手當農民時用（大師還沒下載好也用它頂著）；明牌、癩子沒學過，照舊用模擬 */
+function farmOn(w){ return G.lv[w]>=3&&w!==G.land&&!G.open&&!(G.wild>=0)&&!!farmLoad(); }
 function botPlay(){
   var w=G.turn, S=simS(G), mv;
   if(G.open&&w!==G.land&&G.lv[w]>=2) mv=mcChoose(S,w,null,90,G.seed+G.hist.length*131+w,null,null,1);      /* 看得到地主的牌 */
   else if(G.lv[w]===4&&netReady()&&!(G.wild>=0)){ var o=netFor(w,S); mv=o.moves[o.best]; }
+  else if(farmOn(w)) mv=farmPick(S,w,farmBy(G.hist));                                        /* 高手農民：大師教出來的小網路 */
   else if(G.lv[w]>=3){ var lvm=[3,G.lv[1],G.lv[2]]; mv=mcChoose(S,w,w===G.land?null:G.botLeft,90,G.seed+G.hist.length*131+w,G.hist,lvm); }
   else mv=policy(S,w,G.lv[w]);
   if(!mv.t&&isFree(G)){ var lo=lowestRank(S.h[w]); mv=mk(T_S,lo,1,[lo]); }
@@ -606,12 +609,13 @@ function optsTable(opts,mineName,pickName){
 function deepHTML(S,k){
   if(S.wild>=0) return '<p>把還沒出現的牌隨機分給另外兩家'+(G.open&&S.land!==0?'（地主攤了牌，所以是確定的）':'')+'，每個出法各打 '+k+' 局。模擬時每家先把癩子換成最省手數的牌，之後照規則式打法出完。</p><p class="mute">限制：實戰中癩子可以臨時改當別的牌，模擬沒有這個彈性，也沒有讀牌，所以比一般玩法粗略。</p>';
   if(G.open&&S.land!==0) return '<p>地主攤了牌，剩下的就是隊友的牌，所以三家的牌都確定了。每個出法打 '+k+' 局，之後大家照規則式打法出牌，但每一手有 10% 會換成別的出法，看哪個出法最穩。你這一邊贏的比例就是勝率。</p>';
+  var strong=S.land===0&&(G.lv[1]>=3||G.lv[2]>=3)?'<p class="mute">這一局的農民比模擬裡的農民強，你當地主的實際勝率通常比這個數字低。比較「哪個出法好」時照樣可以用。</p>':'';
   var nU=S.n[1]+S.n[2], se=Math.round(100*0.5/Math.sqrt(Math.max(1,k)));
   return '<p>把還沒出現的 '+nU+' 張牌，照兩家的張數（'+S.n[1]+' 張、'+S.n[2]+' 張）隨機分下去'+(S.land!==0?'；地主還沒出的底牌固定放在地主手上':'')+'。一種分法叫一個世界。有出牌紀錄之後會先讀牌：跟對手之前的打法對不上的世界少用。</p>'+
     '<p>每個候選出法都在同一批 '+k+' 個世界裡把整局打完，之後每個人（包括你）都照規則式打法出牌。你這一邊贏的比例就是<b>勝率</b>，誤差大約 ±'+se+'%。</p>'+
     '<p><b>平均倍數</b>：贏記正、輸記負，乘上那一局的炸彈和春天倍數，再取平均。勝率接近時看這個。</p>'+
     '<p>★ 是教練的建議：比規則式打法的首選勝率高出 1.5% 以上才換，不然維持原判斷，避免被誤差帶著走。</p>'+
-    '<p class="mute">限制：模擬裡的對手看不到你的牌，也不會做很深的配合；數字是估計，不是保證。</p>';
+    '<p class="mute">限制：模擬裡的對手看不到你的牌，也不會做很深的配合；數字是估計，不是保證。</p>'+strong;
 }
 function netDeep(){
   return '<p>大師是公開的鬥地主 AI「DouZero」：它自己跟自己打了非常多局，學會看手牌、已出的牌、張數和最近 15 手，替每一種合法出法打分數。它跟你一樣看不到別人的牌。</p>'+
