@@ -10,3 +10,4 @@
 - 實力比較：`node test/arena.js 地主 農民 種子 秒數`（novice policy high champ net），同樣的種子是同樣的牌。
 - 癩子（`src/35-wild.js`）：出法多 `v`（當成的牌）、`s`（炸彈等級）；沒有 `S.wild` 時行為不變。改出牌產生要過 `test/t11.js`（對照暴力列舉），強度用 `test/wildst.js`。癩子局不用大師、不讀牌。
 - 殘局精算（`src/46-exact.js`）：三家明牌精確求解，只給打完後的檢討用；結果存 `G.exact`。改它要過 `test/t12.js`（對照另寫的笨方法）。不支援癩子。
+- 小農民腦（`src/56-farm.js`，權重 `src/57-farmw.js` 是產物）：高手當農民時用，由 DouZero-WP 蒸餾。重訓：`tools/farm_data.js` 產教材 → `tools/farm_train.py` → `tools/farm_pack.py`；改編碼要兩邊一起改並過 `test/t13.js`，強度用 `node test/arena.js net farm`。

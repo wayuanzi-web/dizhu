@@ -1,0 +1,8 @@
+// 小農民腦：JS 推論跟訓練程式一致（farm-ref.json）；8 位元壓縮誤差；出的牌合法
+require('./load.js'); const ref=JSON.parse(require('fs').readFileSync(process.argv[2]||__dirname+'/farm-ref.json')); let mx=0, sm=0, n=0, bad=0;
+ref.forEach(r=>{ const s=r.s, land=s[79]?1:2, mate=3-land, S={h:[s.slice(0,15),zero15(),zero15()],n:[0,0,0],land,turn:0,pl:zero15(),bombs:s[78],np:[0,0,0]}; S.n[land]=s[76]; S.n[mate]=s[77]; for(let i=0;i<15;i++) S.pl[i]=(i<13?4:1)-s[i]-s[15+i]; const lc=[]; for(let i=0;i<15;i++) for(let k=0;k<s[30+i];k++) lc.push(i); S.last=s[75]?mk(s[80],s[81],1,lc):null; S.lw=s[75]===1?land:s[75]===2?mate:0; const by=[zero15(),s.slice(45,60),s.slice(60,75)]; if(land===2) by.push(by.splice(1,1)[0]);
+  const q=farmQ(S,0,by,r.mv.map(c=>{ const l=listOf(c); return l.length?{t:1,c:l}:PASS; })); q.forEach((v,i)=>{ const e=Math.abs(v-r.q[i]); mx=Math.max(mx,e); sm+=e; n++; }); });
+const rng=mulberry(9); let t0=0, k=0;
+for(let g=0;g<200;g++){ const d=randDeck(rng), L=g%3, h=[0,17,34].map(o=>cntOf(d.slice(o,o+17))); cntOf(d.slice(51)).forEach((v,i)=>h[L][i]+=v); const S={h,n:[17,17,17],land:L,turn:L,last:null,lw:-1,pl:zero15(),bombs:0,np:[0,0,0]}, hist=[]; S.n[L]=20;
+  while(true){ const me=S.turn, free=!S.last||S.lw===me; let mv; if(me===L) mv=policy(S,me,2); else { const t=process.hrtime.bigint(); mv=farmPick(S,me,farmBy(hist)); t0+=Number(process.hrtime.bigint()-t)/1e6; k++; if((!mv.t&&free)||(mv.t&&!free&&!canBeat(mv,S.last))||mv.c.some(r=>cntOf(mv.c)[r]>S.h[me][r])) bad++; } hist.push({who:me,mv}); applyMove(S,me,mv); if(!S.n[me]) break; } }
+console.log('t13 估值',n,'平均誤差',(sm/n).toFixed(4),'最大',mx.toFixed(4),'非法',bad,'每手',(t0/k).toFixed(2)+'ms'); process.exit(bad||sm/n>0.02||mx>0.15?1:0);
