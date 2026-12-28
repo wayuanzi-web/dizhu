@@ -171,6 +171,16 @@ input[type=text]{width:100%;background:rgba(0,0,0,.3);border:1px solid var(--lin
 .seat.low .cnt b{color:var(--bad)} .seat.low{border-color:var(--bad)}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 @media (max-width:380px){ :root{--cw:42px;--ch:60px} nav button{padding:9px 6px;font-size:13px} .lvl{display:none} .row.sm .cd+.cd{margin-left:-18px} }
+/* 手機橫放：中間資訊夾在兩家之間，手牌和按鈕不用捲動就按得到 */
+@media (orientation:landscape) and (max-height:480px){
+  header{padding:2px 12px} header h1{font-size:16px} nav button{padding:6px 10px}
+  #v-game{padding-top:5px}
+  #table{grid-template-columns:1fr 1.2fr 1fr;grid-template-rows:auto 1fr;gap:3px 10px}
+  #table .seat{grid-row:1/3;min-height:88px;padding:4px 8px} #table .seat:nth-child(1){grid-column:1} #table .seat:nth-child(2){grid-column:3}
+  #mid{grid-column:2;grid-row:1} #mypile{grid-column:2;grid-row:2;min-height:0}
+  #counter{margin-top:4px} #counter p{display:none}
+  #hand{margin:6px 0 2px} #ctrl{margin-top:5px} #ctrl .btn{padding-top:7px;padding-bottom:7px;min-height:38px}
+}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>

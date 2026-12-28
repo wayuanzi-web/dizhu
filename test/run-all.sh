@@ -23,4 +23,5 @@ node test/ui7.js
 node test/ui8.js
 node test/ui9.js
 node test/ui10.js
+node test/ui11.js
 node test/web.js

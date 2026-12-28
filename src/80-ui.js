@@ -161,7 +161,7 @@ function startHand(seed,exam,daily){
 function startReplay(no,byCoach){
   var hs=handAt(no), O=G.replay?UI.orig:{G:G,dec:UI.dec}, g=JSON.parse(JSON.stringify(G)), i, e, j;
   g.cards=hs; g.hist=g.hist.slice(0,no); g.pl=zero15(); g.np=[0,0,0]; g.bombs=0; g.last=null; g.lw=-1; g.result=null; g.counted=0; g.phase='play';
-  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; delete g.exact; g.turn=g.land;
+  g.botLeft=cntOf(ranksOf(g.bottom)); delete g.exam; delete g.exn0; delete g.exact; delete g.exBusy; g.turn=g.land;
   for(i=0;i<no;i++){
     e=g.hist[i];
     if(e.mv.t){
@@ -306,16 +306,17 @@ function humanTurn(){
   }
   UI.coach=C;
 }
+var SLICE=28;      /* 一次算幾毫秒就讓畫面喘口氣：太短大半時間花在切換（Safari 尤其明顯），太長按鈕會鈍 */
 function readTick(){
   var C=UI.coach; if(!C||!C.rd) return;
-  if(C.rd.prep(Date.now(),16)){ C.ev.read=C.rd.read; C.rd=null; renderCoach(); return; }
+  if(C.rd.prep(Date.now(),SLICE)){ C.ev.read=C.rd.read; C.rd=null; renderCoach(); return; }
   UI.ctimer=setTimeout(readTick,0);
 }
 function coachTick(){
   var C=UI.coach; if(!C||C.done) return;
-  var fin=C.ev.step(16);
+  var fin=C.ev.step(SLICE);
   if(fin||Date.now()-C.t0>3500){ coachDone(); return; }
-  var p=$('cprog'); if(p) p.textContent=(C.kind==='play'&&C.ev.reading&&!C.ev.sel)?'讀牌中… '+C.ev.pool.length+'／'+C.ev.R:'模擬中… '+C.ev.k+'／'+C.ev.maxK;
+  var p=$('cprog'); if(p&&(C.tk=(C.tk||0)+1)%4===0) p.textContent=(C.kind==='play'&&C.ev.reading&&!C.ev.sel)?'讀牌中… '+C.ev.pool.length+'／'+C.ev.R:'模擬中… '+C.ev.k+'／'+C.ev.maxK;
   UI.ctimer=setTimeout(coachTick,0);
 }
 function coachDone(){
@@ -415,17 +416,25 @@ function recordPlay(C,mv,no){
     if(Math.max.apply(null,rs)-Math.min.apply(null,rs)>=0.10){ D.counted=1; exAdd(D.grade); }
   }
 }
-/* 殘局精算：打完先在背景一手一手往回算，打開檢討時補完 */
-function exactTick(g,R){
-  if(G!==g||g.exact) return;
-  if(R.step()) g.exact=R.result(); else setTimeout(function(){ exactTick(g,R); },15);
+/* 殘局精算：打完在背景一手一手往回算（每段約 25 毫秒）；檢討先開，算好再補進去 */
+function exactStart(g){
+  if(g.exact||(g.exBusy&&g.exBusy===exactStart.run)||g.wild>=0||g.phase!=='over'||!g.result) return;
+  var R=new ExactReview(g), run=exactStart.run=(exactStart.run||0)+1; g.exBusy=run;
+  setTimeout(function tick(){
+    if(G!==g||g.exact||g.exBusy!==run) return;
+    var t=performance.now(), fin; while(!(fin=R.step())&&performance.now()-t<25);
+    if(!fin){ setTimeout(tick,0); return; }
+    g.exact=R.result(); exactFill();
+  },30);
 }
-function exactOf(g){
-  if(!g.exact&&g.phase==='over'&&g.result) g.exact=new ExactReview(g).result();
-  return g.exact&&g.exact.val.length>1?g.exact:null;
+function exactFill(){
+  var el=$('exwait'); if(el) el.outerHTML=exactHTML();
+  document.querySelectorAll('#sheet [data-exl]').forEach(function(x){ var D=UI.dec[+x.dataset.exl], h=D&&exactLine(D); if(h) x.innerHTML=h; });
 }
+function exactOf(g){ if(!g.exact) exactStart(g); return g.exact&&g.exact.val.length>1?g.exact:null; }
 function exactHTML(){
-  var E=exactOf(G), nm=['你','下家','上家'], isL=G.land===0; if(!E) return '';
+  var E=exactOf(G), nm=['你','下家','上家'], isL=G.land===0;
+  if(!E) return !G.exact&&!(G.wild>=0)&&G.phase==='over'?'<div id="exwait"><h3>殘局精算</h3><p class="mute">計算中，好了會自動出現…</p></div>':'';
   var side=function(v){ return v===isL?'<b class="goodc">你這一邊必勝</b>':'<b class="badc">對方必勝</b>'; };
   var h='<h3>殘局精算</h3><p>從第 '+(E.from+1)+' 手起，照三家實際的牌可以算到底：那時'+side(E.val[0])+'。';
   if(!E.turns.length) return h+'之後沒有人失手，結果就沒再變過。</p><p class="mute">假設三家都看得到牌、都打到最好。</p>';
@@ -443,7 +452,7 @@ function exactLine(D){
   return '<p>殘局精算（照實際的牌、三家都打到最好）：'+(!a?'這時對方已經必勝，你出什麼都一樣。':b?'<b class="goodc">你出完仍然必勝</b>。':'<b class="badc">原本必勝，這一手放掉了</b>。')+'</p>';
 }
 function onOver(){
-  if(!G.exact&&!(G.wild>=0)){ var g0=G, R0=new ExactReview(G); setTimeout(function(){ exactTick(g0,R0); },400); }
+  exactStart(G);
   if(G.counted) return; G.counted=1;
   var R=G.result, me=0, isL=G.land===me, win=R.landWin===isL;
   if(G.daily&&!G.replay&&LP.day[G.daily]===undefined){
@@ -758,7 +767,7 @@ function reviewHTML(){
         h+=det('r'+i,'為什麼、每種出法的勝率、當時別人的牌',
           glossify('<ul class="why">'+(D.why||[]).concat(D.sit||[]).map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>')+optsTable(D.opts,D.mine,D.pick)+
           (D.read&&D.read.rows.length?'<p class="mute">當時的讀牌：</p>'+readHTML(D.read,D.land):'')+
-          (exactLine(D)||D.actMine===undefined?exactLine(D):'<p>事後看牌：用當時實際的牌往下打（之後大家都照規則式打法）——你的出法 <b class="'+(D.actMine?'goodc':'badc')+'">'+(D.actMine?'贏':'輸')+'</b>'+(D.mine!==D.pick?'、教練的出法 <b class="'+(D.actPick?'goodc':'badc')+'">'+(D.actPick?'贏':'輸')+'</b>':'')+'。這只是那一種牌的結果；評分看的是所有可能分法的平均。</p>')+
+          '<div data-exl="'+i+'">'+(exactLine(D)||D.actMine===undefined?exactLine(D):'<p>事後看牌：用當時實際的牌往下打（之後大家都照規則式打法）——你的出法 <b class="'+(D.actMine?'goodc':'badc')+'">'+(D.actMine?'贏':'輸')+'</b>'+(D.mine!==D.pick?'、教練的出法 <b class="'+(D.actPick?'goodc':'badc')+'">'+(D.actPick?'贏':'輸')+'</b>':'')+'。這只是那一種牌的結果；評分看的是所有可能分法的平均。</p>')+'</div>'+
           '<p class="mute">當時實際的牌（打的時候看不到）：</p><div class="qcards">下家 '+rowIds(hs[1])+'</div><div class="qcards">上家 '+rowIds(hs[2])+'</div>',false);
       }
     }
