@@ -1,0 +1,15 @@
+// 慢手機體感：CPU 調慢 N 倍，量主執行緒卡住多久（>50ms 的長工作）與教練、檢討要等多久。args: 倍數
+const { chromium } = require('playwright'), http=require('http'), fs=require('fs'), path=require('path'), root=path.join(__dirname,'..');
+(async()=>{ const X=+process.argv[2]||4, srv=http.createServer((q,r)=>{ const f=path.join(root,decodeURIComponent(q.url.split('?')[0]).replace(/\/$/,'/index.html')); fs.readFile(f,(e,d)=>{ r.writeHead(e?404:200,{'content-type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.js')?'text/javascript':'application/octet-stream'}); r.end(d||''); }); }).listen(0);
+  const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']}), p=await (await b.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:3})).newPage(); p.on('pageerror',e=>console.log(e.stack));
+  await p.addInitScript(()=>{ window.LT=[]; new PerformanceObserver(l=>l.getEntries().forEach(e=>LT.push([Math.round(e.startTime),Math.round(e.duration)]))).observe({type:'longtask',buffered:true}); });
+  const cdp=await p.context().newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate',{rate:X}); const t0=Date.now(); await p.goto('http://localhost:'+srv.address().port+'/'); console.log('開啟',Date.now()-t0+'ms');
+  const lt=async n=>{ await p.waitForTimeout(200); const a=await p.evaluate(()=>{ const x=LT.map(e=>e[1]); LT.length=0; return x; }); a.sort((x,y)=>y-x); console.log('  ',n,'長工作',a.length,'次，最久',a.slice(0,5).join('、')+'ms'); }; await lt('開啟');
+  for(const lv of [2,3,4]){
+    const r=await p.evaluate(async lv=>{ Object.assign(SET,{snd:0,speed:4,lv,mode:'score',coach:lv===4?'net':'champ',open:false,lz:false,auto:false}); const W=async(f,ms)=>{ const t=performance.now(); while(!f()){ if(performance.now()-t>ms) return -1; await new Promise(r=>setTimeout(r,10)); } return performance.now()-t; };
+      if(lv===4){ if(typeof netLoad==='function') netLoad(); await W(()=>netReady(),60000); } const wait=[], wr=console.log; const o={lv,net:netReady()}, bt={}; ['policy','mcChoose','farmPick','netPlay'].forEach(()=>0);
+      for(let g=0;g<3;g++){ startHand(100*lv+g); for(let i=0;i<200&&G.phase!=='over';i++){ await W(()=>G.phase==='over'||(G.turn===0&&(G.phase==='bid'||G.phase==='play')),60000); if(G.phase==='over') break; const t=await W(()=>G.phase==='over'||UI.cant||(UI.coach&&UI.coach.done),60000); if(G.phase==='bid'){ o.bid=Math.round(t); humanBid(3); } else if(G.phase==='play'&&G.turn===0){ wait.push(Math.round(t)); if(UI.cant) humanPlay([]); else coachDo(); } await new Promise(r=>setTimeout(r,5)); } }
+      wait.sort((a,b)=>a-b); o.手數=wait.length; o.中位=wait[wait.length>>1]; o.最久=wait[wait.length-1]; return o; },lv);
+    console.log(JSON.stringify(r)); await lt('等級'+lv+'三局');
+    const t=Date.now(); await p.evaluate(()=>document.querySelector('#bReview').click()); await p.waitForTimeout(50); console.log('   打開檢討',Date.now()-t+'ms'); await lt('檢討'); await p.evaluate(()=>closeModal()); }
+  await b.close(); srv.close(); })();

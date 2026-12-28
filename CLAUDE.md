@@ -12,3 +12,4 @@
 - 殘局精算（`src/46-exact.js`）：三家明牌精確求解，只給打完後的檢討用；結果存 `G.exact`。改它要過 `test/t12.js`（對照另寫的笨方法）。不支援癩子。
 - 小農民腦（`src/56-farm.js`，權重 `src/57-farmw.js` 是產物）：高手當農民時用，由 DouZero-WP 蒸餾。重訓：`tools/farm_data.js` 產教材 → `tools/farm_train.py` → `tools/farm_pack.py`；改編碼要兩邊一起改並過 `test/t13.js`，強度用 `node test/arena.js net farm`。
 - 教練勝率：`COACH_CAL`（`40-sim.js`）把模擬勝率校正成實際會贏的比例，資料由 `test/coachcal.js` 打整局產生；評分用原始差距。改了電腦打法、`rollout` 或讀牌，要重跑它重訂。叫牌線索是 `bidClue`→`bidFit`。
+- iPhone 檢查：`sh test/webkit.sh` 用 Safari 核心跑畫面測試（不在 CI）；`node test/perf.js 5` 把 CPU 調慢 5 倍量卡頓。

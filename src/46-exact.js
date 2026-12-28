@@ -36,7 +36,7 @@ function exactMoves(h,last){
 }
 /* 整局打完後往回算：from＝從第幾手起有精確結果，val[i]＝第 i 手出牌前地主是不是必勝（最後一格是實際結果），turns＝失手的那幾手 */
 function ExactReview(G,limit){
-  var i, e, h=[], last=null, lw=-1, who=G.land; this.G=G; this.pos=[]; this.val=[]; this.turns=[]; this.done=false; this.lim=limit||60000;
+  var i, e, h=[], last=null, lw=-1, who=G.land; this.G=G; this.pos=[]; this.val=[]; this.turns=[]; this.done=false; this.lim=limit||20000;
   for(i=0;i<3;i++) h.push(cntOf(ranksOf(G.deal0[i].concat(i===G.land?G.bottom:[]))));
   for(i=0;i<G.hist.length;i++){
     e=G.hist[i]; this.pos.push({h:h,who:e.who,last:lw===e.who?null:last,lw:lw});
